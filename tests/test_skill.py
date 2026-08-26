@@ -149,3 +149,6 @@ def test_workflow_has_coverage_and_status_job() -> None:
     assert "pytest-cov" in workflow_content
     assert "--cov-report=json:coverage.json" in workflow_content
     assert "COVERAGE_STEP_OUTCOME" in workflow_content
+    assert "contents: write" not in workflow_content
+    assert "persist-credentials: false" in workflow_content
+    assert "github.event_name == 'push'" in workflow_content
