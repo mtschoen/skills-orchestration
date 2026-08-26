@@ -5,6 +5,13 @@ workspace/
 __pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.json
+
+# PR metadata
+PR-RESULT.json
 
 # OS
 .DS_Store

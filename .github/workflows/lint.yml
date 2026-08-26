@@ -16,3 +16,29 @@ jobs:
       - uses: DavidAnson/markdownlint-cli2-action@v23
         with:
           globs: '**/*.md'
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install ruff==0.15.15 pytest pytest-cov
+      - run: ruff check ci/ tests/
+      - run: ruff format --check ci/ tests/
+      - name: Run tests with coverage
+        id: coverage
+        run: >-
+          pytest tests/ --cov=ci --cov-report=term-missing
+          --cov-report=json:coverage.json
+      - name: Post coverage status
+        if: always()
+        env:
+          COVERAGE_STEP_OUTCOME: ${{ steps.coverage.outcome }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 ci/post-coverage-status.py
