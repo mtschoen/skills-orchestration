@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 SKILL_PATH = REPOSITORY_ROOT / "SKILL.md"
@@ -142,13 +143,91 @@ def test_no_machine_specific_paths_in_tracked_files() -> None:
     assert not errors, "\n".join(errors)
 
 
+GITEA_SUPPORTED_PERMISSIONS = {
+    "actions",
+    "contents",
+    "issues",
+    "packages",
+    "pull-requests",
+    "repository-projects",
+}
+GITEA_PERMISSION_VALUES = {"read", "write", "none"}
+
+
 def test_workflow_has_coverage_and_status_job() -> None:
     assert WORKFLOW_PATH.is_file(), ".github/workflows/lint.yml must exist"
     workflow_content = WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "post-coverage-status.py" in workflow_content
-    assert "pytest-cov" in workflow_content
-    assert "--cov-report=json:coverage.json" in workflow_content
-    assert "COVERAGE_STEP_OUTCOME" in workflow_content
-    assert "contents: write" not in workflow_content
-    assert "persist-credentials: false" in workflow_content
-    assert "github.event_name == 'push'" in workflow_content
+    workflow = yaml.safe_load(workflow_content)
+    assert isinstance(workflow, dict), "Workflow must parse as a YAML dictionary"
+
+    jobs = workflow.get("jobs", {})
+    assert "python" in jobs, "Workflow must contain a python job"
+    assert "coverage-status" in jobs, "Workflow must contain a coverage-status job"
+
+    # Verify all jobs only use supported Gitea permissions
+    for job_name, job_data in jobs.items():
+        permissions = job_data.get("permissions")
+        if permissions is not None:
+            assert isinstance(permissions, dict), (
+                f"Job {job_name} permissions must be a dictionary"
+            )
+            for scope, value in permissions.items():
+                assert scope in GITEA_SUPPORTED_PERMISSIONS, (
+                    f"Job {job_name} uses unsupported Gitea permission scope '{scope}'"
+                )
+                assert value in GITEA_PERMISSION_VALUES, (
+                    f"Job {job_name} uses invalid permission value '{value}'"
+                )
+
+    # Test job (runs for PRs): must have read-only contents permission
+    python_job = jobs["python"]
+    python_permissions = python_job.get("permissions", {})
+    assert python_permissions.get("contents") == "read", (
+        "Python test job must use read-only contents permission"
+    )
+    assert python_permissions.get("contents") != "write", (
+        "Python test job must not have contents write permission"
+    )
+
+    # Verify test job runs pytest with coverage
+    python_steps = python_job.get("steps", [])
+    has_checkout_no_creds = any(
+        step.get("uses", "").startswith("actions/checkout")
+        and step.get("with", {}).get("persist-credentials") is False
+        for step in python_steps
+    )
+    assert has_checkout_no_creds, (
+        "Python job must checkout without persisting credentials"
+    )
+
+    has_pytest_cov = any(
+        "pytest" in step.get("run", "") and "pytest-cov" in step.get("run", "")
+        for step in python_steps
+    ) or any(
+        "pytest" in step.get("run", "") and "--cov" in step.get("run", "")
+        for step in python_steps
+    )
+    assert has_pytest_cov, "Python job must execute pytest with coverage"
+
+    # Status publisher job: must have contents: write, run only on push/main, and execute post-coverage-status.py
+    publisher_job = jobs["coverage-status"]
+    publisher_permissions = publisher_job.get("permissions", {})
+    assert publisher_permissions.get("contents") == "write", (
+        "Publisher job must have contents: write permission to post statuses in Gitea"
+    )
+
+    publisher_if = str(publisher_job.get("if", ""))
+    assert "pull_request" not in publisher_if, (
+        "Publisher job must not run on pull_request events"
+    )
+    assert "push" in publisher_if, "Publisher job must be restricted to push events"
+
+    publisher_steps = publisher_job.get("steps", [])
+    has_post_status_step = any(
+        "post-coverage-status.py" in step.get("run", "")
+        and "GITHUB_TOKEN" in step.get("env", {})
+        for step in publisher_steps
+    )
+    assert has_post_status_step, (
+        "Publisher job must execute post-coverage-status.py with GITHUB_TOKEN"
+    )
