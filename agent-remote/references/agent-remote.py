@@ -47,7 +47,9 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import ntpath
 import os
+import posixpath
 
 # CRITICAL: must run before any subprocess imports/usage so the child env
 # inherits the override. On Windows + Git Bash / MSYS, ssh.exe's argv is
@@ -209,17 +211,21 @@ def detect_remote_os(host: str, *, os_override: str | None = None) -> str:
         _HOST_OS_CACHE[host] = env_os
         return env_os
 
-    try:
-        # Run `ver` unwrapped over ssh. On Windows cmd.exe, `ver` succeeds
-        # and outputs "Microsoft Windows [Version ...]". On POSIX, `ver` is
-        # not a command (exit code 127).
-        result = ssh_raw_run(host, "ver", timeout=15)
-        if result.returncode == 0 and "windows" in result.stdout.lower():
-            detected = "windows"
-        else:
-            detected = "posix"
-    except Exception:
-        # Fall back to POSIX if probing fails
+    # Run unwrapped OS probe over ssh.
+    # On Windows (cmd.exe or PowerShell), `cmd.exe /c ver` succeeds (exit 0)
+    # and outputs "Microsoft Windows [Version ...]".
+    # On POSIX, cmd.exe does not exist (exit code 127).
+    # Errors such as SSH failure (exit 255) or timeouts must fail loudly
+    # rather than being swallowed and cached as POSIX.
+    result = ssh_raw_run(host, "cmd.exe /c ver", timeout=15)
+    if result.returncode == 255:
+        raise RuntimeError(
+            f"SSH connection failed while detecting OS on {host}: "
+            f"exit 255\nstderr: {result.stderr.strip()}"
+        )
+    if result.returncode == 0 and "windows" in result.stdout.lower():
+        detected = "windows"
+    else:
         detected = "posix"
 
     _HOST_OS_CACHE[host] = detected
@@ -371,8 +377,8 @@ def ssh_put_file(
     Write `content` to `remote_path` on the remote host.
 
     On POSIX remotes, uses stdin redirection with `cat >`.
-    On Windows remotes, uses PowerShell with base64 decoding to write
-    content and ensure parent directories exist.
+    On Windows remotes, streams base64 payload over stdin to PowerShell to avoid
+    command-line length limits, create parent directories, and write bytes.
     """
     if os_type is None:
         os_type = detect_remote_os(host)
@@ -386,12 +392,14 @@ def ssh_put_file(
             "if ($parent -and -not (Test-Path $parent)) { "
             "New-Item -ItemType Directory -Path $parent -Force | Out-Null "
             "}; "
-            f"[System.IO.File]::WriteAllBytes($path, [System.Convert]::FromBase64String('{b64_content}'))"
+            "$raw = [Console]::In.ReadToEnd(); "
+            "if (-not $raw) { $raw = ($input | Out-String) }; "
+            "[System.IO.File]::WriteAllBytes($path, [System.Convert]::FromBase64String($raw.Trim()))"
         )
         cmd = f'powershell -NoProfile -Command "{ps_script}"'
-        result = ssh_run(host, cmd, os_type=os_type)
+        result = ssh_run(host, cmd, input_text=b64_content, os_type=os_type)
     else:
-        parent = os.path.dirname(remote_path)
+        parent = posixpath.dirname(remote_path)
         cmd = f"mkdir -p {qrp(parent, os_type=os_type)} && cat > {qrp(remote_path, os_type=os_type)}"
         result = ssh_run(host, cmd, input_text=content, os_type=os_type)
 
@@ -437,12 +445,17 @@ def compute_worktree_path(
     `agent-remote-worktrees/` directory. Branch-name is used as the
     directory name, with slashes replaced.
     """
-    cleaned = repo_path.replace("\\", "/").rstrip("/")
-    parent = os.path.dirname(cleaned)
     safe_branch = branch.replace("/", "_")
-    if os_type == "windows" and "\\" in repo_path and "/" not in repo_path:
-        parent_win = parent.replace("/", "\\")
-        return f"{parent_win}\\agent-remote-worktrees\\{safe_branch}"
+    if os_type == "windows":
+        safe_branch = safe_branch.replace("\\", "_")
+        if "\\" in repo_path and "/" not in repo_path:
+            parent = ntpath.dirname(repo_path.rstrip("\\"))
+            return f"{parent}\\agent-remote-worktrees\\{safe_branch}"
+        cleaned = repo_path.replace("\\", "/").rstrip("/")
+        parent = posixpath.dirname(cleaned)
+        return f"{parent}/agent-remote-worktrees/{safe_branch}"
+
+    parent = posixpath.dirname(repo_path.rstrip("/"))
     return f"{parent}/agent-remote-worktrees/{safe_branch}"
 
 
@@ -541,6 +554,69 @@ def seed_settings(
 # --------------------------------------------------------------------------
 
 
+def _build_claude_args(permission_mode: str, model: str | None) -> list[str]:
+    return ["claude", "-p", "--permission-mode", permission_mode]
+
+
+def _build_agy_args(permission_mode: str, model: str | None) -> list[str]:
+    args = ["agy", "--print", "PROMPT_PLACEHOLDER"]
+    if permission_mode == "plan":
+        args.extend(["--mode", "plan"])
+    elif permission_mode in ("acceptEdits", "bypassPermissions"):
+        args.extend(["--dangerously-skip-permissions", "--mode", "accept-edits"])
+    if model:
+        args.extend(["--model", model])
+    return args
+
+
+def _build_opencode_args(permission_mode: str, model: str | None) -> list[str]:
+    args = ["opencode", "run"]
+    if permission_mode in ("acceptEdits", "bypassPermissions"):
+        args.append("--auto")
+    if model:
+        args.extend(["--model", model])
+    args.append("PROMPT_PLACEHOLDER")
+    return args
+
+
+def _build_pi_args(permission_mode: str, model: str | None) -> list[str]:
+    args = ["pi", "-p"]
+    if model:
+        args.extend(["--model", model])
+    args.append("PROMPT_PLACEHOLDER")
+    return args
+
+
+def _build_codex_args(permission_mode: str, model: str | None) -> list[str]:
+    args = ["codex", "exec"]
+    if permission_mode in ("acceptEdits", "bypassPermissions"):
+        args.append("--dangerously-bypass-approvals-and-sandbox")
+    if model:
+        args.extend(["--model", model])
+    args.append("PROMPT_PLACEHOLDER")
+    return args
+
+
+_AGENT_ARG_BUILDERS = {
+    "claude": _build_claude_args,
+    "agy": _build_agy_args,
+    "opencode": _build_opencode_args,
+    "pi": _build_pi_args,
+    "codex": _build_codex_args,
+}
+
+
+def build_agent_args(
+    agent: str,
+    permission_mode: str,
+    model: str | None = None,
+) -> list[str]:
+    builder = _AGENT_ARG_BUILDERS.get(agent)
+    if builder is None:
+        raise ValueError(f"Unknown agent: {agent}")
+    return builder(permission_mode, model)
+
+
 def run_remote_agent(
     host: str,
     worktree_path: str,
@@ -566,66 +642,53 @@ def run_remote_agent(
     quoted_wt = qrp(worktree_path, os_type=os_type)
     quoted_prompt = qrp(prompt_file, os_type=os_type)
 
-    if agent == "claude":
-        if os_type == "windows":
-            remote_cmd = (
-                f"cd /d {quoted_wt} && "
-                f"claude -p --permission-mode {permission_mode} "
-                f"< {quoted_prompt}"
+    args_list = build_agent_args(agent, permission_mode, model)
+
+    if os_type == "windows":
+        args_json = json.dumps(args_list)
+        if agent == "claude":
+            py_cmd = (
+                "import json, os, pathlib, shutil, subprocess, sys\n"
+                f"args = json.loads({args_json!r})\n"
+                "prog = shutil.which(args[0]) or args[0]\n"
+                "args[0] = prog\n"
+                "is_batch = str(prog).lower().endswith(('.cmd', '.bat'))\n"
+                f"with open({prompt_file!r}, 'r', encoding='utf-8') as f:\n"
+                f"    res = subprocess.run(args, stdin=f, cwd={worktree_path!r}, shell=is_batch)\n"
+                "sys.exit(res.returncode)\n"
             )
         else:
+            py_cmd = (
+                "import json, os, pathlib, shutil, subprocess, sys\n"
+                f"args = json.loads({args_json!r})\n"
+                f"args[args.index('PROMPT_PLACEHOLDER')] = pathlib.Path({prompt_file!r}).read_text(encoding='utf-8')\n"
+                "prog = shutil.which(args[0]) or args[0]\n"
+                "args[0] = prog\n"
+                "is_batch = str(prog).lower().endswith(('.cmd', '.bat'))\n"
+                f"res = subprocess.run(args, cwd={worktree_path!r}, shell=is_batch)\n"
+                "sys.exit(res.returncode)\n"
+            )
+        b64_code = base64.b64encode(py_cmd.encode("utf-8")).decode("ascii")
+        py_bootstrap = (
+            f"import base64; exec(base64.b64decode('{b64_code}').decode('utf-8'))"
+        )
+        remote_cmd = f'python -c "{py_bootstrap}"'
+    else:
+        if agent == "claude":
             remote_cmd = (
                 f"cd {quoted_wt} && "
                 f"claude -p --permission-mode {shlex.quote(permission_mode)} "
                 f"< {quoted_prompt}"
             )
-    elif agent in ("agy", "opencode", "pi", "codex"):
-        if agent == "agy":
-            args_list = ["agy", "--print", "PROMPT_PLACEHOLDER"]
-            if permission_mode == "plan":
-                args_list.extend(["--mode", "plan"])
-            elif permission_mode in ("acceptEdits", "bypassPermissions"):
-                args_list.append("--dangerously-skip-permissions")
-                args_list.extend(["--mode", "accept-edits"])
-            if model:
-                args_list.extend(["--model", model])
-        elif agent == "opencode":
-            args_list = ["opencode", "run"]
-            if permission_mode in ("acceptEdits", "bypassPermissions"):
-                args_list.append("--auto")
-            if model:
-                args_list.extend(["--model", model])
-            args_list.append("PROMPT_PLACEHOLDER")
-        elif agent == "pi":
-            args_list = ["pi", "-p"]
-            if model:
-                args_list.extend(["--model", model])
-            args_list.append("PROMPT_PLACEHOLDER")
-        elif agent == "codex":
-            args_list = ["codex", "exec"]
-            if permission_mode in ("acceptEdits", "bypassPermissions"):
-                args_list.append("--dangerously-bypass-approvals-and-sandbox")
-            if model:
-                args_list.extend(["--model", model])
-            args_list.append("PROMPT_PLACEHOLDER")
-
-        args_json = json.dumps(args_list)
-        py_cmd = (
-            "import json, pathlib, subprocess, sys; "
-            f"args = json.loads({args_json!r}); "
-            f"args[args.index('PROMPT_PLACEHOLDER')] = pathlib.Path({prompt_file!r}).read_text(encoding='utf-8'); "
-            "sys.exit(subprocess.run(args).returncode)"
-        )
-        if os_type == "windows":
-            b64_code = base64.b64encode(py_cmd.encode("utf-8")).decode("ascii")
-            py_bootstrap = (
-                f"import base64; exec(base64.b64decode('{b64_code}').decode('utf-8'))"
-            )
-            remote_cmd = f'cd /d {quoted_wt} && python -c "{py_bootstrap}"'
         else:
+            args_json = json.dumps(args_list)
+            py_cmd = (
+                "import json, pathlib, subprocess, sys; "
+                f"args = json.loads({args_json!r}); "
+                f"args[args.index('PROMPT_PLACEHOLDER')] = pathlib.Path({prompt_file!r}).read_text(encoding='utf-8'); "
+                "sys.exit(subprocess.run(args).returncode)"
+            )
             remote_cmd = f"cd {quoted_wt} && python3 -c {shlex.quote(py_cmd)}"
-    else:
-        raise ValueError(f"Unknown agent: {agent}")
 
     result = ssh_run(host, remote_cmd, timeout=timeout, os_type=os_type)
     stderr = result.stderr
@@ -633,7 +696,11 @@ def run_remote_agent(
     # Cleanup remains best-effort because the agent result is the primary outcome.
     try:
         if os_type == "windows":
-            rm_cmd = f"if exist {quoted_prompt} del /f /q {quoted_prompt}"
+            rm_cmd = (
+                'python -c "import os, sys; '
+                'os.path.exists(sys.argv[1]) and os.remove(sys.argv[1])" '
+                f"{quoted_prompt}"
+            )
         else:
             rm_cmd = f"rm -f {quoted_prompt}"
         ssh_run(host, rm_cmd, os_type=os_type)
@@ -681,11 +748,24 @@ def collect_result(
 
     # Files changed: diff against parent commit (includes committed changes)
     # plus any uncommitted changes (staged + unstaged + untracked).
-    diff_cmd = (
-        f"git -C {quoted_wt} diff --name-only {quoted_parent} && "
-        f"git -C {quoted_wt} ls-files --others --exclude-standard"
-    )
-    diff_out = ssh_run(host, diff_cmd, os_type=os_type).stdout
+    if os_type == "windows":
+        diff_out1 = ssh_run(
+            host,
+            f"git -C {quoted_wt} diff --name-only {quoted_parent}",
+            os_type=os_type,
+        ).stdout
+        diff_out2 = ssh_run(
+            host,
+            f"git -C {quoted_wt} ls-files --others --exclude-standard",
+            os_type=os_type,
+        ).stdout
+        diff_out = f"{diff_out1}\n{diff_out2}"
+    else:
+        diff_cmd = (
+            f"git -C {quoted_wt} diff --name-only {quoted_parent} && "
+            f"git -C {quoted_wt} ls-files --others --exclude-standard"
+        )
+        diff_out = ssh_run(host, diff_cmd, os_type=os_type).stdout
     files_changed = sorted(
         {line.strip() for line in diff_out.splitlines() if line.strip()}
     )
@@ -863,13 +943,27 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
         quoted_branch = (
             f'"{args.branch}"' if os_type == "windows" else shlex.quote(args.branch)
         )
-        ssh_check(
-            args.host,
-            f"git -C {quoted_repo} worktree remove --force {quoted_wt} && "
-            f"git -C {quoted_repo} branch -D {quoted_branch}",
-            error_context="remove worktree and branch",
-            os_type=os_type,
-        )
+        if os_type == "windows":
+            ssh_check(
+                args.host,
+                f"git -C {quoted_repo} worktree remove --force {quoted_wt}",
+                error_context="remove worktree",
+                os_type=os_type,
+            )
+            ssh_check(
+                args.host,
+                f"git -C {quoted_repo} branch -D {quoted_branch}",
+                error_context="remove branch",
+                os_type=os_type,
+            )
+        else:
+            ssh_check(
+                args.host,
+                f"git -C {quoted_repo} worktree remove --force {quoted_wt} && "
+                f"git -C {quoted_repo} branch -D {quoted_branch}",
+                error_context="remove worktree and branch",
+                os_type=os_type,
+            )
         print(
             json.dumps(
                 {
@@ -919,9 +1013,13 @@ def build_probe_command(repo_path: str, os_type: str) -> str:
             "$repoExists = Test-Path $gitDir "
             "}; "
             "$verOut = (cmd /c ver | Out-String).Trim(); "
+            "$procPath = (Get-Process -Id $PID).Path; "
+            "if (-not $procPath) { $procPath = 'powershell.exe' }; "
+            "$confShell = if ($env:COMSPEC) { $env:COMSPEC } else { 'cmd.exe' }; "
             "$data = [ordered]@{ "
             "os = 'windows'; "
-            "shell = if ($env:COMSPEC) { $env:COMSPEC } else { 'cmd.exe' }; "
+            "shell = $procPath; "
+            "configured_shell = $confShell; "
             "user = if ($env:USERNAME) { $env:USERNAME } else { (whoami 2>$null | Out-String).Trim() }; "
             "hostname = if ($env:COMPUTERNAME) { $env:COMPUTERNAME } else { (hostname 2>$null | Out-String).Trim() }; "
             "uname = $verOut; "
@@ -943,7 +1041,8 @@ def build_probe_command(repo_path: str, os_type: str) -> str:
     return (
         "printf '{'; "
         'printf \'"os":"%s",\' "posix"; '
-        'printf \'"shell":"%s",\' "${SHELL:-bash}"; '
+        'printf \'"shell":"%s",\' "${BASH:-$0}"; '
+        'printf \'"configured_shell":"%s",\' "${SHELL:-}"; '
         'printf \'"user":"%s",\' "$(whoami)"; '
         'printf \'"hostname":"%s",\' "$(hostnamectl --static 2>/dev/null || cat /etc/hostname 2>/dev/null || hostname 2>/dev/null)"; '
         'printf \'"uname":"%s",\' "$(uname -srm)"; '
@@ -964,8 +1063,8 @@ def build_probe_command(repo_path: str, os_type: str) -> str:
 def cmd_probe(args: argparse.Namespace) -> int:
     """
     Sanity-check the remote environment. Prints a JSON object with:
-    os, shell, user, hostname, uname, repo_path_exists, git, claude, agy,
-    opencode, pi, codex, python, path, plus success and host.
+    os, shell, configured_shell, user, hostname, uname, repo_path_exists,
+    git, claude, agy, opencode, pi, codex, python, path, plus success and host.
     """
     args.repo_path = unmangle_msys_path(args.repo_path)
     os_type = getattr(args, "os", "auto")

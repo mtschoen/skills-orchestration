@@ -56,10 +56,10 @@ class RemoteAgentInvocationTests(unittest.TestCase):
             "host", "/srv/worktree/.agent-prompt.txt", "prompt", os_type=os_type
         )
         self.assertEqual(ssh_run.call_args_list[0].kwargs["timeout"], 30)
-        self.assertIn(
-            "rm -f" if os_type == "posix" else "del /f /q",
-            ssh_run.call_args_list[1].args[1],
-        )
+        if os_type == "posix":
+            self.assertIn("rm -f", ssh_run.call_args_list[1].args[1])
+        else:
+            self.assertIn("os.remove", ssh_run.call_args_list[1].args[1])
         return ssh_run.call_args_list[0].args[1]
 
     def test_builds_claude_command_on_posix(self) -> None:
@@ -70,8 +70,15 @@ class RemoteAgentInvocationTests(unittest.TestCase):
 
     def test_builds_claude_command_on_windows(self) -> None:
         command = self.invoke("claude", "acceptEdits", os_type="windows")
-        self.assertIn("cd /d", command)
-        self.assertIn("claude -p --permission-mode acceptEdits", command)
+        self.assertNotIn("cd /d", command)
+        self.assertNotIn("<", command)
+        self.assertIn("python -c", command)
+        self.assertIn("base64.b64decode", command)
+        b64_part = command.split("base64.b64decode('")[1].split("')")[0]
+        decoded = base64.b64decode(b64_part).decode("utf-8")
+        self.assertIn("shutil.which", decoded)
+        self.assertIn("claude", decoded)
+        self.assertIn("cwd='/srv/worktree'", decoded)
 
     def test_builds_agy_commands_for_plan_and_edit_modes(self) -> None:
         plan_command = self.invoke("agy", "plan", "provider/model", os_type="posix")
@@ -93,9 +100,14 @@ class RemoteAgentInvocationTests(unittest.TestCase):
 
     def test_builds_windows_python_commands_with_base64_bootstrap(self) -> None:
         windows_command = self.invoke("agy", "acceptEdits", os_type="windows")
-        self.assertIn("cd /d", windows_command)
+        self.assertNotIn("cd /d", windows_command)
         self.assertIn("python -c", windows_command)
         self.assertIn("base64.b64decode", windows_command)
+        b64_part = windows_command.split("base64.b64decode('")[1].split("')")[0]
+        decoded = base64.b64decode(b64_part).decode("utf-8")
+        self.assertIn("shutil.which", decoded)
+        self.assertIn("cwd='/srv/worktree'", decoded)
+        self.assertIn("is_batch", decoded)
 
     def test_rejects_unknown_agent(self) -> None:
         with (
@@ -137,6 +149,25 @@ class RemoteAgentInvocationTests(unittest.TestCase):
         self.assertEqual((exit_code, stdout), (0, "stdout"))
         self.assertIn("stderr", stderr)
         self.assertIn("warning: could not remove remote prompt file", stderr)
+
+    def test_windows_launcher_resolves_npm_cmd_and_preserves_multiline_prompt(
+        self,
+    ) -> None:
+        command = self.invoke(
+            "opencode",
+            permission_mode="acceptEdits",
+            os_type="windows",
+        )
+        self.assertNotIn("cd /d", command)
+        b64_part = command.split("base64.b64decode('")[1].split("')")[0]
+        decoded = base64.b64decode(b64_part).decode("utf-8")
+        self.assertIn("shutil.which(args[0])", decoded)
+        self.assertIn(
+            "is_batch = str(prog).lower().endswith(('.cmd', '.bat'))", decoded
+        )
+        self.assertIn(
+            "subprocess.run(args, cwd='/srv/worktree', shell=is_batch)", decoded
+        )
 
 
 class RunCommandTests(unittest.TestCase):
@@ -344,9 +375,11 @@ class CleanupCommandTests(unittest.TestCase):
             exit_code = agent_remote.cmd_cleanup(arguments)
 
         self.assertEqual(exit_code, 0)
-        command = ssh_check.call_args.args[1]
-        self.assertIn('worktree remove --force "C:/srv/agent-remote-worktrees', command)
-        self.assertIn('branch -D "agent-remote/task"', command)
+        self.assertEqual(ssh_check.call_count, 2)
+        wt_cmd = ssh_check.call_args_list[0].args[1]
+        br_cmd = ssh_check.call_args_list[1].args[1]
+        self.assertIn('worktree remove --force "C:/srv/agent-remote-worktrees', wt_cmd)
+        self.assertIn('branch -D "agent-remote/task"', br_cmd)
 
     def test_reports_cleanup_failure(self) -> None:
         arguments = argparse.Namespace(
@@ -420,7 +453,8 @@ class ProbeCommandTests(unittest.TestCase):
         probe_json = json.dumps(
             {
                 "os": "windows",
-                "shell": "C:\\WINDOWS\\system32\\cmd.exe",
+                "shell": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                "configured_shell": "C:\\WINDOWS\\system32\\cmd.exe",
                 "user": "mtsch",
                 "hostname": "chonkers",
                 "uname": "Microsoft Windows [Version 10.0.26200.8894]",
@@ -459,16 +493,36 @@ class ProbeCommandTests(unittest.TestCase):
         decoded_script = base64.b64decode(b64_part).decode("utf-16-le")
         self.assertIn("C:/Users/mtsch/schoen-lab", decoded_script)
         self.assertIn("cmd /c ver", decoded_script)
+        self.assertIn("(Get-Process -Id $PID).Path", decoded_script)
+        self.assertIn("configured_shell = $confShell", decoded_script)
 
         payload = json.loads(output.getvalue())
         self.assertEqual(payload["os"], "windows")
-        self.assertEqual(payload["shell"], "C:\\WINDOWS\\system32\\cmd.exe")
+        self.assertEqual(
+            payload["shell"],
+            "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        )
+        self.assertEqual(payload["configured_shell"], "C:\\WINDOWS\\system32\\cmd.exe")
         self.assertEqual(payload["user"], "mtsch")
         self.assertEqual(
             payload["uname"], "Microsoft Windows [Version 10.0.26200.8894]"
         )
         self.assertEqual(payload["success"], True)
         self.assertEqual(payload["host"], "mtsch@chonkers")
+
+    def test_probe_command_distinguishes_executing_shell_from_configured_shell(
+        self,
+    ) -> None:
+        posix_probe = agent_remote.build_probe_command("/repo", "posix")
+        self.assertIn('"${BASH:-$0}"', posix_probe)
+        self.assertIn('"${SHELL:-}"', posix_probe)
+
+        windows_probe = agent_remote.build_probe_command("C:/repo", "windows")
+        b64_part = windows_probe.split()[-1]
+        decoded = base64.b64decode(b64_part).decode("utf-16-le")
+        self.assertIn("(Get-Process -Id $PID).Path", decoded)
+        self.assertIn("configured_shell = $confShell", decoded)
+        self.assertIn("$env:COMSPEC", decoded)
 
     def test_reports_remote_probe_failure(self) -> None:
         output = StringIO()

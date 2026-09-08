@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import subprocess
 import unittest
@@ -99,6 +100,16 @@ class PathTests(unittest.TestCase):
             "C:\\Users\\user\\agent-remote-worktrees\\agent-remote_topic_branch",
         )
 
+    def test_computes_worktree_path_preserves_backslash_in_posix_path(self) -> None:
+        self.assertEqual(
+            agent_remote.compute_worktree_path(
+                "/srv/a\\b/project",
+                "agent-remote/task",
+                os_type="posix",
+            ),
+            "/srv/a\\b/agent-remote-worktrees/agent-remote_task",
+        )
+
 
 class DetectOsTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -115,6 +126,7 @@ class DetectOsTests(unittest.TestCase):
 
         self.assertEqual(os_type, "windows")
         self.assertEqual(raw_run.call_count, 1)
+        self.assertEqual(raw_run.call_args.args[1], "cmd.exe /c ver")
         # Second call reads from cache without running ssh_raw_run again
         self.assertEqual(agent_remote.detect_remote_os("mtsch@chonkers"), "windows")
         self.assertEqual(raw_run.call_count, 1)
@@ -123,11 +135,33 @@ class DetectOsTests(unittest.TestCase):
         with patch.object(
             agent_remote,
             "ssh_raw_run",
-            return_value=completed_process(127, stderr="ver: command not found\n"),
+            return_value=completed_process(127, stderr="cmd.exe: command not found\n"),
         ):
             os_type = agent_remote.detect_remote_os("user@llamabox")
 
         self.assertEqual(os_type, "posix")
+
+    def test_detect_remote_os_raises_on_ssh_exit_255_and_does_not_cache(self) -> None:
+        with patch.object(
+            agent_remote,
+            "ssh_raw_run",
+            return_value=completed_process(255, stderr="ssh: Connection refused\n"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "SSH connection failed"):
+                agent_remote.detect_remote_os("offline@host")
+
+        self.assertIsNone(agent_remote.get_cached_host_os("offline@host"))
+
+    def test_detect_remote_os_raises_on_timeout_and_does_not_cache(self) -> None:
+        with patch.object(
+            agent_remote,
+            "ssh_raw_run",
+            side_effect=subprocess.TimeoutExpired("ssh", 15),
+        ):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                agent_remote.detect_remote_os("hanging@host")
+
+        self.assertIsNone(agent_remote.get_cached_host_os("hanging@host"))
 
     def test_respects_os_override_and_env_var(self) -> None:
         self.assertEqual(
@@ -234,6 +268,32 @@ class SshTests(unittest.TestCase):
         self.assertIn("powershell -NoProfile -Command", remote_command)
         self.assertIn("FromBase64String", remote_command)
         self.assertIn("WriteAllBytes", remote_command)
+        expected_b64 = base64.b64encode(b"contents").decode("ascii")
+        self.assertEqual(ssh_run.call_args.kwargs["input_text"], expected_b64)
+
+    def test_put_file_streams_large_payload_over_stdin_without_bloating_cli_on_windows(
+        self,
+    ) -> None:
+        large_content = "A" * 10_000
+        with (
+            patch.object(agent_remote.sys, "platform", "linux"),
+            patch.object(
+                agent_remote, "ssh_run", return_value=completed_process()
+            ) as ssh_run,
+        ):
+            agent_remote.ssh_put_file(
+                "host",
+                "C:/srv/worktree/.agent-prompt.txt",
+                large_content,
+                os_type="windows",
+            )
+
+        remote_command = ssh_run.call_args.args[1]
+        # Command line stays compact and well within cmd.exe 8191 limit
+        self.assertLess(len(remote_command), 1000)
+        self.assertNotIn("AAAA", remote_command)
+        expected_b64 = base64.b64encode(large_content.encode("utf-8")).decode("ascii")
+        self.assertEqual(ssh_run.call_args.kwargs["input_text"], expected_b64)
 
     def test_put_file_reports_remote_failure(self) -> None:
         with (
@@ -374,6 +434,38 @@ class ResultCollectionTests(unittest.TestCase):
         self.assertEqual(len(result.stdout_tail), 20_000)
         self.assertEqual(len(result.stderr_tail), 5_000)
         self.assertIn("--branch agent-remote/task", result.cleanup_command)
+
+    def test_collects_diff_on_windows_without_and_operator(self) -> None:
+        with (
+            patch.object(agent_remote, "ssh_check", return_value="child\n"),
+            patch.object(
+                agent_remote,
+                "ssh_run",
+                side_effect=[
+                    completed_process(stdout="modified.txt\n"),
+                    completed_process(stdout="untracked.txt\n"),
+                ],
+            ) as ssh_run,
+        ):
+            result = agent_remote.collect_result(
+                "host",
+                "C:/srv/worktree",
+                "agent-remote/task",
+                "parent",
+                0,
+                "out",
+                "err",
+                os_type="windows",
+            )
+
+        self.assertEqual(result.files_changed, ["modified.txt", "untracked.txt"])
+        self.assertEqual(ssh_run.call_count, 2)
+        cmd1 = ssh_run.call_args_list[0].args[1]
+        cmd2 = ssh_run.call_args_list[1].args[1]
+        self.assertNotIn("&&", cmd1)
+        self.assertNotIn("&&", cmd2)
+        self.assertIn("diff --name-only", cmd1)
+        self.assertIn("ls-files --others", cmd2)
 
     def test_reports_no_new_commit_or_output(self) -> None:
         with (
