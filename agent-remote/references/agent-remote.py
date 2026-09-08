@@ -212,24 +212,67 @@ def detect_remote_os(host: str, *, os_override: str | None = None) -> str:
         return env_os
 
     # Run unwrapped OS probe over ssh.
-    # On Windows (cmd.exe or PowerShell), `cmd.exe /c ver` succeeds (exit 0)
-    # and outputs "Microsoft Windows [Version ...]".
-    # On POSIX, cmd.exe does not exist (exit code 127).
-    # Errors such as SSH failure (exit 255) or timeouts must fail loudly
-    # rather than being swallowed and cached as POSIX.
-    result = ssh_raw_run(host, "cmd.exe /c ver", timeout=15)
+    # Probe 1: Check login shell for POSIX (Linux, macOS, BSD, WSL).
+    # Running `uname -s` directly under the login shell ensures WSL
+    # (which reports 'Linux') is affirmatively identified as POSIX without
+    # launching cmd.exe or triggering Windows interop.
+    result = ssh_raw_run(host, "uname -s", timeout=15)
     if result.returncode == 255:
         raise RuntimeError(
             f"SSH connection failed while detecting OS on {host}: "
             f"exit 255\nstderr: {result.stderr.strip()}"
         )
-    if result.returncode == 0 and "windows" in result.stdout.lower():
-        detected = "windows"
-    else:
-        detected = "posix"
+    stdout_posix = result.stdout.strip().lower()
+    if result.returncode == 0 and stdout_posix in (
+        "linux",
+        "darwin",
+        "freebsd",
+        "openbsd",
+        "netbsd",
+        "sunos",
+        "aix",
+    ):
+        _HOST_OS_CACHE[host] = "posix"
+        return "posix"
 
-    _HOST_OS_CACHE[host] = detected
-    return detected
+    # Probe 2: If not affirmative POSIX, probe for Windows.
+    # Uses PowerShell to detect Windows independently of cmd.exe built-ins,
+    # working under both cmd.exe and PowerShell OpenSSH DefaultShell.
+    win_result = ssh_raw_run(
+        host,
+        'powershell -NoProfile -Command "$env:OS"',
+        timeout=15,
+    )
+    if win_result.returncode == 255:
+        raise RuntimeError(
+            f"SSH connection failed while detecting OS on {host}: "
+            f"exit 255\nstderr: {win_result.stderr.strip()}"
+        )
+    win_stdout = win_result.stdout.strip().lower()
+    if win_result.returncode == 0 and "windows" in win_stdout:
+        _HOST_OS_CACHE[host] = "windows"
+        return "windows"
+
+    # Probe 3 (fallback): Check `ver` for cmd-only environments without PowerShell.
+    ver_result = ssh_raw_run(host, "ver", timeout=15)
+    if ver_result.returncode == 255:
+        raise RuntimeError(
+            f"SSH connection failed while detecting OS on {host}: "
+            f"exit 255\nstderr: {ver_result.stderr.strip()}"
+        )
+    ver_stdout = ver_result.stdout.strip().lower()
+    if ver_result.returncode == 0 and "windows" in ver_stdout:
+        _HOST_OS_CACHE[host] = "windows"
+        return "windows"
+
+    # Neither affirmative POSIX nor affirmative Windows: do not cache.
+    err_detail = (
+        f"uname exit={result.returncode} stdout={result.stdout.strip()!r}; "
+        f"win probe exit={win_result.returncode} stdout={win_result.stdout.strip()!r}"
+    )
+    raise RuntimeError(
+        f"Could not determine remote OS on {host}: inconclusive probe results ({err_detail})"
+    )
 
 
 def rpath(p: str) -> str:
@@ -396,7 +439,8 @@ def ssh_put_file(
             "if (-not $raw) { $raw = ($input | Out-String) }; "
             "[System.IO.File]::WriteAllBytes($path, [System.Convert]::FromBase64String($raw.Trim()))"
         )
-        cmd = f'powershell -NoProfile -Command "{ps_script}"'
+        encoded_script = base64.b64encode(ps_script.encode("utf-16-le")).decode("ascii")
+        cmd = f"powershell -NoProfile -EncodedCommand {encoded_script}"
         result = ssh_run(host, cmd, input_text=b64_content, os_type=os_type)
     else:
         parent = posixpath.dirname(remote_path)
@@ -661,11 +705,18 @@ def run_remote_agent(
             py_cmd = (
                 "import json, os, pathlib, shutil, subprocess, sys\n"
                 f"args = json.loads({args_json!r})\n"
-                f"args[args.index('PROMPT_PLACEHOLDER')] = pathlib.Path({prompt_file!r}).read_text(encoding='utf-8')\n"
                 "prog = shutil.which(args[0]) or args[0]\n"
                 "args[0] = prog\n"
                 "is_batch = str(prog).lower().endswith(('.cmd', '.bat'))\n"
-                f"res = subprocess.run(args, cwd={worktree_path!r}, shell=is_batch)\n"
+                "if is_batch:\n"
+                "    if 'PROMPT_PLACEHOLDER' in args:\n"
+                "        args.remove('PROMPT_PLACEHOLDER')\n"
+                f"    with open({prompt_file!r}, 'r', encoding='utf-8') as f:\n"
+                f"        res = subprocess.run(args, stdin=f, cwd={worktree_path!r}, shell=True)\n"
+                "else:\n"
+                "    if 'PROMPT_PLACEHOLDER' in args:\n"
+                f"        args[args.index('PROMPT_PLACEHOLDER')] = pathlib.Path({prompt_file!r}).read_text(encoding='utf-8')\n"
+                f"    res = subprocess.run(args, cwd={worktree_path!r}, shell=False)\n"
                 "sys.exit(res.returncode)\n"
             )
         b64_code = base64.b64encode(py_cmd.encode("utf-8")).decode("ascii")
@@ -801,11 +852,6 @@ def collect_result(
 def cmd_run(args: argparse.Namespace) -> int:
     # Reverse Git Bash MSYS path mangling on user-supplied remote paths
     args.repo_path = unmangle_msys_path(args.repo_path)
-    os_type = getattr(args, "os", "auto")
-    if os_type == "auto":
-        os_type = detect_remote_os(args.host)
-    else:
-        set_host_os(args.host, os_type)
 
     # Permission mode guardrail
     if (
@@ -826,6 +872,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     timeout = float(timeout_str)
 
     try:
+        os_type = getattr(args, "os", "auto")
+        if os_type == "auto":
+            os_type = detect_remote_os(args.host)
+        else:
+            set_host_os(args.host, os_type)
+
         worktree_path, parent_commit = ensure_worktree(
             args.host,
             args.repo_path,
@@ -928,13 +980,14 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
         )
         return 2
     args.repo_path = unmangle_msys_path(args.repo_path)
-    os_type = getattr(args, "os", "auto")
-    if os_type == "auto":
-        os_type = detect_remote_os(args.host)
-    else:
-        set_host_os(args.host, os_type)
 
     try:
+        os_type = getattr(args, "os", "auto")
+        if os_type == "auto":
+            os_type = detect_remote_os(args.host)
+        else:
+            set_host_os(args.host, os_type)
+
         worktree_path = compute_worktree_path(
             args.repo_path, args.branch, os_type=os_type
         )
@@ -1067,13 +1120,14 @@ def cmd_probe(args: argparse.Namespace) -> int:
     git, claude, agy, opencode, pi, codex, python, path, plus success and host.
     """
     args.repo_path = unmangle_msys_path(args.repo_path)
-    os_type = getattr(args, "os", "auto")
-    if os_type == "auto":
-        os_type = detect_remote_os(args.host)
-    else:
-        set_host_os(args.host, os_type)
 
     try:
+        os_type = getattr(args, "os", "auto")
+        if os_type == "auto":
+            os_type = detect_remote_os(args.host)
+        else:
+            set_host_os(args.host, os_type)
+
         probe_cmd = build_probe_command(args.repo_path, os_type)
         result = ssh_run(args.host, probe_cmd, os_type=os_type)
         if result.returncode != 0:

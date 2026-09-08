@@ -115,31 +115,88 @@ class DetectOsTests(unittest.TestCase):
     def setUp(self) -> None:
         agent_remote.clear_host_os_cache()
 
-    def test_detects_windows_from_ver_output(self) -> None:
-        ver_output = "Microsoft Windows [Version 10.0.26200.8894]\r\n"
+    def test_detects_posix_from_uname_output(self) -> None:
         with patch.object(
             agent_remote,
             "ssh_raw_run",
-            return_value=completed_process(0, stdout=ver_output),
+            return_value=completed_process(0, stdout="Linux\n"),
+        ) as raw_run:
+            os_type = agent_remote.detect_remote_os("user@llamabox")
+
+        self.assertEqual(os_type, "posix")
+        self.assertEqual(raw_run.call_count, 1)
+        self.assertEqual(raw_run.call_args.args[1], "uname -s")
+        # Second call reads from cache without running ssh_raw_run again
+        self.assertEqual(agent_remote.detect_remote_os("user@llamabox"), "posix")
+        self.assertEqual(raw_run.call_count, 1)
+
+    def test_detects_posix_wsl_from_login_shell_without_cmd_exe(self) -> None:
+        # WSL reports Linux via login shell; verify probe runs uname -s and never cmd.exe
+        with patch.object(
+            agent_remote,
+            "ssh_raw_run",
+            return_value=completed_process(0, stdout="Linux\n"),
+        ) as raw_run:
+            os_type = agent_remote.detect_remote_os("user@wsl-box")
+
+        self.assertEqual(os_type, "posix")
+        self.assertNotIn("cmd.exe", raw_run.call_args.args[1])
+
+    def test_detects_windows_via_powershell_probe(self) -> None:
+        with patch.object(
+            agent_remote,
+            "ssh_raw_run",
+            side_effect=[
+                completed_process(127, stderr="uname: command not found\n"),
+                completed_process(0, stdout="Windows_NT\r\n"),
+            ],
         ) as raw_run:
             os_type = agent_remote.detect_remote_os("mtsch@chonkers")
 
         self.assertEqual(os_type, "windows")
-        self.assertEqual(raw_run.call_count, 1)
-        self.assertEqual(raw_run.call_args.args[1], "cmd.exe /c ver")
-        # Second call reads from cache without running ssh_raw_run again
+        self.assertEqual(raw_run.call_count, 2)
+        self.assertEqual(raw_run.call_args_list[0].args[1], "uname -s")
+        self.assertIn("powershell", raw_run.call_args_list[1].args[1])
+        # Second call reads from cache
         self.assertEqual(agent_remote.detect_remote_os("mtsch@chonkers"), "windows")
-        self.assertEqual(raw_run.call_count, 1)
+        self.assertEqual(raw_run.call_count, 2)
 
-    def test_detects_posix_when_ver_fails(self) -> None:
+    def test_detects_windows_from_ver_fallback(self) -> None:
+        ver_output = "Microsoft Windows [Version 10.0.26200.8894]\r\n"
         with patch.object(
             agent_remote,
             "ssh_raw_run",
-            return_value=completed_process(127, stderr="cmd.exe: command not found\n"),
-        ):
-            os_type = agent_remote.detect_remote_os("user@llamabox")
+            side_effect=[
+                completed_process(127, stderr="uname: command not found\n"),
+                completed_process(1, stderr="powershell: command not found\n"),
+                completed_process(0, stdout=ver_output),
+            ],
+        ) as raw_run:
+            os_type = agent_remote.detect_remote_os("mtsch@cmd-only")
 
-        self.assertEqual(os_type, "posix")
+        self.assertEqual(os_type, "windows")
+        self.assertEqual(raw_run.call_count, 3)
+
+    def test_detect_remote_os_raises_on_inconclusive_response_and_does_not_cache(
+        self,
+    ) -> None:
+        scenarios = [
+            completed_process(0, stdout=""),
+            completed_process(1, stderr="Access is denied.\n"),
+            completed_process(127, stderr="not found\n"),
+        ]
+        for process in scenarios:
+            with self.subTest(stdout=process.stdout, stderr=process.stderr):
+                with patch.object(
+                    agent_remote,
+                    "ssh_raw_run",
+                    return_value=process,
+                ):
+                    with self.assertRaisesRegex(
+                        RuntimeError, "Could not determine remote OS"
+                    ):
+                        agent_remote.detect_remote_os("inconclusive@host")
+                self.assertIsNone(agent_remote.get_cached_host_os("inconclusive@host"))
 
     def test_detect_remote_os_raises_on_ssh_exit_255_and_does_not_cache(self) -> None:
         with patch.object(
@@ -265,9 +322,11 @@ class SshTests(unittest.TestCase):
             )
 
         remote_command = ssh_run.call_args.args[1]
-        self.assertIn("powershell -NoProfile -Command", remote_command)
-        self.assertIn("FromBase64String", remote_command)
-        self.assertIn("WriteAllBytes", remote_command)
+        self.assertIn("powershell -NoProfile -EncodedCommand", remote_command)
+        b64_part = remote_command.split()[-1]
+        decoded_script = base64.b64decode(b64_part).decode("utf-16-le")
+        self.assertIn("FromBase64String", decoded_script)
+        self.assertIn("WriteAllBytes", decoded_script)
         expected_b64 = base64.b64encode(b"contents").decode("ascii")
         self.assertEqual(ssh_run.call_args.kwargs["input_text"], expected_b64)
 
@@ -290,7 +349,7 @@ class SshTests(unittest.TestCase):
 
         remote_command = ssh_run.call_args.args[1]
         # Command line stays compact and well within cmd.exe 8191 limit
-        self.assertLess(len(remote_command), 1000)
+        self.assertLess(len(remote_command), 2000)
         self.assertNotIn("AAAA", remote_command)
         expected_b64 = base64.b64encode(large_content.encode("utf-8")).decode("ascii")
         self.assertEqual(ssh_run.call_args.kwargs["input_text"], expected_b64)

@@ -166,8 +166,62 @@ class RemoteAgentInvocationTests(unittest.TestCase):
             "is_batch = str(prog).lower().endswith(('.cmd', '.bat'))", decoded
         )
         self.assertIn(
-            "subprocess.run(args, cwd='/srv/worktree', shell=is_batch)", decoded
+            "subprocess.run(args, stdin=f, cwd='/srv/worktree', shell=True)", decoded
         )
+        self.assertIn("subprocess.run(args, cwd='/srv/worktree', shell=False)", decoded)
+
+    def test_windows_launcher_keeps_large_prompt_out_of_cmd_exe_argv(self) -> None:
+        large_prompt = "P" * 10_000
+        with (
+            patch.object(agent_remote, "ssh_put_file"),
+            patch.object(
+                agent_remote,
+                "ssh_run",
+                side_effect=[
+                    completed_process(0, "ok", ""),
+                    completed_process(),
+                ],
+            ) as ssh_run,
+        ):
+            agent_remote.run_remote_agent(
+                "host",
+                "/srv/worktree",
+                large_prompt,
+                "acceptEdits",
+                30,
+                "opencode",
+                os_type="windows",
+            )
+
+        cmd = ssh_run.call_args_list[0].args[1]
+        b64_part = cmd.split("base64.b64decode('")[1].split("')")[0]
+        decoded = base64.b64decode(b64_part).decode("utf-8")
+
+        # Simulate execution of the decoded bootstrap with mock resolver and subprocess
+        mock_run = completed_process(0)
+        with (
+            patch("shutil.which", return_value=r"C:\npm\opencode.cmd"),
+            patch("subprocess.run", return_value=mock_run) as run_mock,
+            patch("pathlib.Path.read_text", return_value=large_prompt),
+            patch("builtins.open", unittest.mock.mock_open(read_data=large_prompt)),
+        ):
+            # Run the decoded bootstrap in an isolated namespace
+            namespace: dict = {}
+            with self.assertRaises(SystemExit) as cm:
+                exec(decoded, namespace)
+
+        self.assertEqual(cm.exception.code, 0)
+
+        self.assertTrue(run_mock.called)
+        called_args, called_kwargs = run_mock.call_args
+        # shell=True was selected for the .cmd batch launcher
+        self.assertTrue(called_kwargs.get("shell"))
+        # Stdin file stream was provided
+        self.assertIsNotNone(called_kwargs.get("stdin"))
+        # Prompt data was kept out of argv to satisfy cmd.exe 8191 limit
+        cmdline = subprocess.list2cmdline(called_args[0])
+        self.assertNotIn("PPPP", cmdline)
+        self.assertLess(len(cmdline), 500)
 
 
 class RunCommandTests(unittest.TestCase):
@@ -328,6 +382,28 @@ class RunCommandTests(unittest.TestCase):
                     expected_error, payload.get("error_type", payload["error"])
                 )
 
+    def test_reports_detection_failure_as_json(self) -> None:
+        scenarios = [
+            (subprocess.TimeoutExpired("ssh", 15), 3, "timeout"),
+            (RuntimeError("OS detection failed"), 4, "RuntimeError"),
+        ]
+        for exception, expected_code, expected_error in scenarios:
+            with self.subTest(expected_code=expected_code):
+                output = StringIO()
+                with (
+                    patch.object(
+                        agent_remote, "detect_remote_os", side_effect=exception
+                    ),
+                    patch.dict(agent_remote.os.environ, {}, clear=True),
+                    redirect_stdout(output),
+                ):
+                    exit_code = agent_remote.cmd_run(run_arguments(os="auto"))
+                payload = json.loads(output.getvalue())
+                self.assertEqual(exit_code, expected_code)
+                self.assertIn(
+                    expected_error, payload.get("error_type", payload["error"])
+                )
+
 
 class CleanupCommandTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -395,6 +471,25 @@ class CleanupCommandTests(unittest.TestCase):
             exit_code = agent_remote.cmd_cleanup(arguments)
         self.assertEqual(exit_code, 1)
         self.assertEqual(json.loads(output.getvalue())["error_type"], "RuntimeError")
+
+    def test_reports_detection_failure_as_json(self) -> None:
+        arguments = argparse.Namespace(
+            host="host", branch="branch", repo_path="/repo", os="auto"
+        )
+        output = StringIO()
+        with (
+            patch.object(
+                agent_remote,
+                "detect_remote_os",
+                side_effect=RuntimeError("detection failed"),
+            ),
+            redirect_stdout(output),
+        ):
+            exit_code = agent_remote.cmd_cleanup(arguments)
+        self.assertEqual(exit_code, 1)
+        payload = json.loads(output.getvalue())
+        self.assertFalse(payload["success"])
+        self.assertEqual(payload["error_type"], "RuntimeError")
 
 
 class ProbeCommandTests(unittest.TestCase):
@@ -551,6 +646,22 @@ class ProbeCommandTests(unittest.TestCase):
             exit_code = agent_remote.cmd_probe(self.probe_arguments())
         self.assertEqual(exit_code, 1)
         self.assertEqual(json.loads(output.getvalue())["error_type"], "JSONDecodeError")
+
+    def test_reports_detection_failure_as_json(self) -> None:
+        output = StringIO()
+        with (
+            patch.object(
+                agent_remote,
+                "detect_remote_os",
+                side_effect=RuntimeError("detection failed"),
+            ),
+            redirect_stdout(output),
+        ):
+            exit_code = agent_remote.cmd_probe(self.probe_arguments(os="auto"))
+        self.assertEqual(exit_code, 1)
+        payload = json.loads(output.getvalue())
+        self.assertFalse(payload["success"])
+        self.assertEqual(payload["error_type"], "RuntimeError")
 
 
 class ParserTests(unittest.TestCase):
