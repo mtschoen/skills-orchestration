@@ -238,9 +238,16 @@ def detect_remote_os(host: str, *, os_override: str | None = None) -> str:
     # Probe 2: If not affirmative POSIX, probe for Windows.
     # Uses PowerShell to detect Windows independently of cmd.exe built-ins,
     # working under both cmd.exe and PowerShell OpenSSH DefaultShell.
+    # We encode the command to UTF-16LE Base64 (-EncodedCommand) so it
+    # contains no quotes, spaces, or $ signs, preventing outer-shell variable
+    # expansion under a PowerShell OpenSSH DefaultShell.
+    powershell_detection_script = "$env:OS"
+    encoded_detection_script = base64.b64encode(
+        powershell_detection_script.encode("utf-16-le")
+    ).decode("ascii")
     win_result = ssh_raw_run(
         host,
-        'powershell -NoProfile -Command "$env:OS"',
+        f"powershell -NoProfile -EncodedCommand {encoded_detection_script}",
         timeout=15,
     )
     if win_result.returncode == 255:
@@ -268,7 +275,8 @@ def detect_remote_os(host: str, *, os_override: str | None = None) -> str:
     # Neither affirmative POSIX nor affirmative Windows: do not cache.
     err_detail = (
         f"uname exit={result.returncode} stdout={result.stdout.strip()!r}; "
-        f"win probe exit={win_result.returncode} stdout={win_result.stdout.strip()!r}"
+        f"win probe exit={win_result.returncode} stdout={win_result.stdout.strip()!r}; "
+        f"ver probe exit={ver_result.returncode} stdout={ver_result.stdout.strip()!r}"
     )
     raise RuntimeError(
         f"Could not determine remote OS on {host}: inconclusive probe results ({err_detail})"
@@ -695,10 +703,13 @@ def run_remote_agent(
                 "import json, os, pathlib, shutil, subprocess, sys\n"
                 f"args = json.loads({args_json!r})\n"
                 "prog = shutil.which(args[0]) or args[0]\n"
-                "args[0] = prog\n"
                 "is_batch = str(prog).lower().endswith(('.cmd', '.bat'))\n"
+                "if is_batch:\n"
+                "    args = ['cmd.exe', '/d', '/c', prog] + args[1:]\n"
+                "else:\n"
+                "    args[0] = prog\n"
                 f"with open({prompt_file!r}, 'r', encoding='utf-8') as f:\n"
-                f"    res = subprocess.run(args, stdin=f, cwd={worktree_path!r}, shell=is_batch)\n"
+                f"    res = subprocess.run(args, stdin=f, cwd={worktree_path!r}, shell=False)\n"
                 "sys.exit(res.returncode)\n"
             )
         else:
@@ -706,14 +717,15 @@ def run_remote_agent(
                 "import json, os, pathlib, shutil, subprocess, sys\n"
                 f"args = json.loads({args_json!r})\n"
                 "prog = shutil.which(args[0]) or args[0]\n"
-                "args[0] = prog\n"
                 "is_batch = str(prog).lower().endswith(('.cmd', '.bat'))\n"
                 "if is_batch:\n"
                 "    if 'PROMPT_PLACEHOLDER' in args:\n"
                 "        args.remove('PROMPT_PLACEHOLDER')\n"
+                "    args = ['cmd.exe', '/d', '/c', prog] + args[1:]\n"
                 f"    with open({prompt_file!r}, 'r', encoding='utf-8') as f:\n"
-                f"        res = subprocess.run(args, stdin=f, cwd={worktree_path!r}, shell=True)\n"
+                f"        res = subprocess.run(args, stdin=f, cwd={worktree_path!r}, shell=False)\n"
                 "else:\n"
+                "    args[0] = prog\n"
                 "    if 'PROMPT_PLACEHOLDER' in args:\n"
                 f"        args[args.index('PROMPT_PLACEHOLDER')] = pathlib.Path({prompt_file!r}).read_text(encoding='utf-8')\n"
                 f"    res = subprocess.run(args, cwd={worktree_path!r}, shell=False)\n"

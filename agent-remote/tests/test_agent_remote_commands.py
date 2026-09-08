@@ -165,10 +165,12 @@ class RemoteAgentInvocationTests(unittest.TestCase):
         self.assertIn(
             "is_batch = str(prog).lower().endswith(('.cmd', '.bat'))", decoded
         )
+        self.assertIn("args = ['cmd.exe', '/d', '/c', prog] + args[1:]", decoded)
         self.assertIn(
-            "subprocess.run(args, stdin=f, cwd='/srv/worktree', shell=True)", decoded
+            "subprocess.run(args, stdin=f, cwd='/srv/worktree', shell=False)", decoded
         )
         self.assertIn("subprocess.run(args, cwd='/srv/worktree', shell=False)", decoded)
+        self.assertNotIn("shell=True", decoded)
 
     def test_windows_launcher_keeps_large_prompt_out_of_cmd_exe_argv(self) -> None:
         large_prompt = "P" * 10_000
@@ -214,14 +216,57 @@ class RemoteAgentInvocationTests(unittest.TestCase):
 
         self.assertTrue(run_mock.called)
         called_args, called_kwargs = run_mock.call_args
-        # shell=True was selected for the .cmd batch launcher
-        self.assertTrue(called_kwargs.get("shell"))
+        # shell=False without shell parser, batch launcher invoked via cmd.exe /d /c
+        self.assertFalse(called_kwargs.get("shell", False))
+        self.assertEqual(
+            called_args[0][:4],
+            ["cmd.exe", "/d", "/c", r"C:\npm\opencode.cmd"],
+        )
         # Stdin file stream was provided
         self.assertIsNotNone(called_kwargs.get("stdin"))
         # Prompt data was kept out of argv to satisfy cmd.exe 8191 limit
         cmdline = subprocess.list2cmdline(called_args[0])
         self.assertNotIn("PPPP", cmdline)
         self.assertLess(len(cmdline), 500)
+
+    def test_windows_launcher_claude_batch_launcher_without_shell_true(self) -> None:
+        command = self.invoke(
+            "claude",
+            permission_mode="acceptEdits",
+            os_type="windows",
+        )
+        b64_part = command.split("base64.b64decode('")[1].split("')")[0]
+        decoded = base64.b64decode(b64_part).decode("utf-8")
+        self.assertIn("shutil.which(args[0])", decoded)
+        self.assertIn(
+            "is_batch = str(prog).lower().endswith(('.cmd', '.bat'))", decoded
+        )
+        self.assertIn("args = ['cmd.exe', '/d', '/c', prog] + args[1:]", decoded)
+        self.assertNotIn("shell=True", decoded)
+        self.assertNotIn("shell=is_batch", decoded)
+        self.assertIn(
+            "subprocess.run(args, stdin=f, cwd='/srv/worktree', shell=False)", decoded
+        )
+
+        mock_run = completed_process(0)
+        with (
+            patch("shutil.which", return_value=r"C:\npm\claude.cmd"),
+            patch("subprocess.run", return_value=mock_run) as run_mock,
+            patch("builtins.open", unittest.mock.mock_open(read_data="hello")),
+        ):
+            namespace: dict = {}
+            with self.assertRaises(SystemExit) as cm:
+                exec(decoded, namespace)
+
+        self.assertEqual(cm.exception.code, 0)
+        self.assertTrue(run_mock.called)
+        called_args, called_kwargs = run_mock.call_args
+        self.assertFalse(called_kwargs.get("shell", False))
+        self.assertEqual(
+            called_args[0][:4],
+            ["cmd.exe", "/d", "/c", r"C:\npm\claude.cmd"],
+        )
+        self.assertIsNotNone(called_kwargs.get("stdin"))
 
 
 class RunCommandTests(unittest.TestCase):

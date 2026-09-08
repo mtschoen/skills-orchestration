@@ -156,7 +156,13 @@ class DetectOsTests(unittest.TestCase):
         self.assertEqual(os_type, "windows")
         self.assertEqual(raw_run.call_count, 2)
         self.assertEqual(raw_run.call_args_list[0].args[1], "uname -s")
-        self.assertIn("powershell", raw_run.call_args_list[1].args[1])
+        powershell_command = raw_run.call_args_list[1].args[1]
+        self.assertIn("powershell -NoProfile -EncodedCommand", powershell_command)
+        self.assertNotIn("$", powershell_command)
+        self.assertNotIn('"', powershell_command)
+        base64_payload = powershell_command.split("-EncodedCommand ")[1].strip()
+        decoded_script = base64.b64decode(base64_payload).decode("utf-16-le")
+        self.assertEqual(decoded_script, "$env:OS")
         # Second call reads from cache
         self.assertEqual(agent_remote.detect_remote_os("mtsch@chonkers"), "windows")
         self.assertEqual(raw_run.call_count, 2)
