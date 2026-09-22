@@ -601,7 +601,7 @@ class ProbeCommandTests(unittest.TestCase):
                 "os": "posix",
                 "shell": "/bin/bash",
                 "user": "worker",
-                "hostname": "llamabox",
+                "hostname": "posix-host",
                 "uname": "Linux 6.18",
                 "repo_path_exists": True,
                 "git": "git version 2.44.0",
@@ -666,7 +666,7 @@ class ProbeCommandTests(unittest.TestCase):
             exit_code = agent_remote.cmd_probe(
                 self.probe_arguments(
                     host="mtsch@chonkers",
-                    repo_path="C:/Users/mtsch/schoen-lab",
+                    repo_path="C:/Users/testuser/workspace",
                     os="windows",
                 )
             )
@@ -676,7 +676,7 @@ class ProbeCommandTests(unittest.TestCase):
         self.assertIn("powershell -NoProfile -EncodedCommand", raw_cmd)
         b64_part = raw_cmd.split()[-1]
         decoded_script = base64.b64decode(b64_part).decode("utf-16-le")
-        self.assertIn("C:/Users/mtsch/schoen-lab", decoded_script)
+        self.assertIn("C:/Users/testuser/workspace", decoded_script)
         self.assertIn("cmd /c ver", decoded_script)
         self.assertIn("(Get-Process -Id $PID).Path", decoded_script)
         self.assertIn("configured_shell = $confShell", decoded_script)

@@ -121,13 +121,13 @@ class DetectOsTests(unittest.TestCase):
             "ssh_raw_run",
             return_value=completed_process(0, stdout="Linux\n"),
         ) as raw_run:
-            os_type = agent_remote.detect_remote_os("user@llamabox")
+            os_type = agent_remote.detect_remote_os("user@posix-box")
 
         self.assertEqual(os_type, "posix")
         self.assertEqual(raw_run.call_count, 1)
         self.assertEqual(raw_run.call_args.args[1], "uname -s")
         # Second call reads from cache without running ssh_raw_run again
-        self.assertEqual(agent_remote.detect_remote_os("user@llamabox"), "posix")
+        self.assertEqual(agent_remote.detect_remote_os("user@posix-box"), "posix")
         self.assertEqual(raw_run.call_count, 1)
 
     def test_detects_posix_wsl_from_login_shell_without_cmd_exe(self) -> None:
