@@ -15,3 +15,4 @@ Thumbs.db
 # Unanchored so nested project directories are covered too.
 **/.aislop/*
 !**/.aislop/config.yml
+.venv/

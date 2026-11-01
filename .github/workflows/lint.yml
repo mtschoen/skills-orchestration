@@ -33,9 +33,11 @@ jobs:
         if: steps.baked.outputs.python != 'true'
         with:
           python-version: '3.13'
-      - name: Install pinned ruff and test tools
+      - name: Install pinned ruff and test tools from uv.lock
         shell: bash
-        run: pip install "ruff==$(cat ci/ruff-version)" pytest pytest-cov
+        run: |
+          uv sync --locked
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: agent-remote
         working-directory: agent-remote
         run: |
@@ -73,7 +75,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - uses: ludeeus/action-shellcheck@2.0.0
-        with:
-          severity: error
-          scandir: '.'
+      - name: shellcheck (baked into the runner image)
+        shell: bash
+        run: |
+          git ls-files -z '*.sh' | xargs -0 shellcheck --severity=error
