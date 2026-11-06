@@ -49,3 +49,31 @@ agent-remote/
    the wrapper or reach for raw ssh, close the loophole and re-test.
 
 See `tests/baseline/` for the scenarios.
+
+### Local Python tests
+
+Run the wrapper's unit and local integration tests from this directory:
+
+```sh
+python -m pytest tests -q
+```
+
+PowerShell (`powershell` or `pwsh`) and Bash are optional local test
+prerequisites. When either tool is missing, its real-shell cases do not run;
+the native adapter uses direct PowerShell when Bash is absent. Missing optional
+tools therefore do not establish real-shell cleanup coverage.
+
+On native Windows, Bash-backed cases require a Bash that can launch the
+selected native PowerShell. Put the Git for Windows `usr/bin` directory (for
+example, `C:\Program Files\Git\usr\bin`) before the WindowsApps/WSL launcher on
+`PATH`. Before staging artifacts, the tests probe the first Bash on `PATH` and
+raise an environment-specific diagnostic naming both executable paths and this
+remedy if the probe fails. This diagnoses the local test adapter, not a
+production cleanup regression or remote SSH transport behavior; production
+Windows remote commands do not use the local Bash adapter.
+
+Inspect the executables selected by Python with:
+
+```sh
+python -c "import shutil; print('bash:', shutil.which('bash')); print('powershell:', shutil.which('powershell') or shutil.which('pwsh'))"
+```

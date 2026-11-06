@@ -48,7 +48,9 @@ def powershell_path_cases(test):
 
 
 @contextmanager
-def cleanup_error_artifacts(error, *, upload_failure=False, timeout=False):
+def cleanup_error_artifacts(
+    error, bash_executable, *, upload_failure=False, timeout=False
+):
     """Stage real artifacts and deny one filesystem operation during recovery."""
     with tempfile.TemporaryDirectory() as directory:
         remote_home = os.path.join(directory, "home")
@@ -96,7 +98,7 @@ def cleanup_error_artifacts(error, *, upload_failure=False, timeout=False):
             )
             try:
                 return subprocess.run(
-                    [shutil.which("bash"), "-c", bash_powershell_command(command)],
+                    [bash_executable, "-c", bash_powershell_command(command)],
                     cwd=remote_home,
                     env=environment,
                     capture_output=True,
@@ -113,6 +115,198 @@ def bash_powershell_command(command):
     """Adapt the executable prefix for local Bash integration tests."""
     assert command.startswith("powershell ")
     return shlex.quote(LOCAL_POWERSHELL) + command[len("powershell") :]
+
+
+def local_bash_executable() -> str | None:
+    """Return the first PATH Bash only if it can launch local PowerShell."""
+    bash_executable = shutil.which("bash")
+    if not bash_executable or not LOCAL_POWERSHELL:
+        return None
+
+    sentinel = "agent-remote-shell-ok"
+    probe = bash_powershell_command(
+        "powershell -NoLogo -NoProfile -NonInteractive -Command "
+        f"\"[Console]::Out.Write('{sentinel}')\""
+    )
+    try:
+        result = subprocess.run(
+            [bash_executable, "-c", probe],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        failure = f"probe launch failed: {error}"
+    else:
+        if result.returncode != 0:
+            failure = (
+                f"probe returned exit code {result.returncode}; "
+                f"stdout={result.stdout!r}; stderr={result.stderr!r}"
+            )
+        elif result.stdout != sentinel:
+            failure = (
+                f"probe did not return sentinel {sentinel!r}; "
+                f"stdout={result.stdout!r}; stderr={result.stderr!r}"
+            )
+        else:
+            return bash_executable
+
+    raise RuntimeError(
+        f"Local Bash compatibility check failed: {failure}.\n"
+        f"Bash executable: {bash_executable}\n"
+        f"PowerShell executable: {LOCAL_POWERSHELL}\n"
+        "The native Windows tests require a Bash capable of launching the "
+        "selected native PowerShell. Put Git for Windows usr/bin before the "
+        "WindowsApps/WSL launcher on PATH."
+    )
+
+
+class LocalBashExecutableTests(unittest.TestCase):
+    def test_compatible_bash_uses_the_existing_quoting_adapter(self) -> None:
+        bash = r"C:\Program Files\Git\usr\bin\bash.EXE"
+        powershell = r"C:\Program Files\WindowsPowerShell\powershell.EXE"
+        expected_command = (
+            r"'C:\Program Files\WindowsPowerShell\powershell.EXE' "
+            "-NoLogo -NoProfile -NonInteractive -Command "
+            "\"[Console]::Out.Write('agent-remote-shell-ok')\""
+        )
+        with (
+            patch.dict(globals(), LOCAL_POWERSHELL=powershell),
+            patch(
+                "tests.test_agent_remote_powershell.shutil.which", return_value=bash
+            ) as which,
+            patch(
+                "tests.test_agent_remote_powershell.subprocess.run",
+                return_value=completed_process(0, stdout="agent-remote-shell-ok"),
+            ) as run,
+        ):
+            self.assertEqual(local_bash_executable(), bash)
+
+        which.assert_called_once_with("bash")
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], [bash, "-c", expected_command])
+        self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        self.assertTrue(run.call_args.kwargs["capture_output"])
+        self.assertTrue(run.call_args.kwargs["text"])
+        self.assertEqual(run.call_args.kwargs["encoding"], "utf-8")
+        self.assertGreater(run.call_args.kwargs["timeout"], 0)
+        self.assertFalse(run.call_args.kwargs["check"])
+
+    def test_missing_prerequisites_preserve_optional_coverage(self) -> None:
+        bash = r"C:\Program Files\Git\usr\bin\bash.EXE"
+        powershell = r"C:\Program Files\WindowsPowerShell\powershell.EXE"
+        for name, discovered_bash, local_powershell in (
+            ("missing_bash", None, powershell),
+            ("missing_powershell", bash, None),
+            ("missing_both", None, None),
+        ):
+            with (
+                self.subTest(case=name),
+                patch.dict(globals(), LOCAL_POWERSHELL=local_powershell),
+                patch(
+                    "tests.test_agent_remote_powershell.shutil.which",
+                    return_value=discovered_bash,
+                ) as which,
+                patch("tests.test_agent_remote_powershell.subprocess.run") as run,
+            ):
+                self.assertIsNone(local_bash_executable())
+                which.assert_called_once_with("bash")
+                run.assert_not_called()
+
+    def test_incompatible_bash_reports_the_environment_remedy(self) -> None:
+        bash = (
+            r"C:\Users\tester\AppData\Local\Microsoft\WindowsApps"
+            r"\bash.EXE"
+        )
+        powershell = r"C:\Program Files\WindowsPowerShell\powershell.EXE"
+        path = os.pathsep.join(
+            (
+                r"C:\Users\tester\AppData\Local\Microsoft\WindowsApps",
+                r"C:\Program Files\Git\usr\bin",
+            )
+        )
+        cases = (
+            (
+                "wsl_first_issue_50",
+                completed_process(127, stderr="native path: command not found"),
+                "exit code 127",
+            ),
+            ("launch_oserror", OSError("cannot launch"), "cannot launch"),
+            (
+                "nonzero_probe",
+                completed_process(1, stderr="unsupported path"),
+                "unsupported path",
+            ),
+            (
+                "missing_sentinel",
+                completed_process(0, stdout="unexpected output"),
+                "unexpected output",
+            ),
+            (
+                "probe_timeout",
+                subprocess.TimeoutExpired(bash, 60),
+                "timed out",
+            ),
+        )
+        for name, effect, expected_detail in cases:
+            with (
+                self.subTest(case=name),
+                patch.dict(globals(), LOCAL_POWERSHELL=powershell),
+                patch.dict(os.environ, PATH=path),
+                patch(
+                    "tests.test_agent_remote_powershell.shutil.which",
+                    return_value=bash,
+                ) as which,
+                patch(
+                    "tests.test_agent_remote_powershell.subprocess.run",
+                    side_effect=[effect],
+                ) as run,
+            ):
+                with self.assertRaises(RuntimeError) as raised:
+                    local_bash_executable()
+
+                diagnostic = str(raised.exception)
+                self.assertIn(bash, diagnostic)
+                self.assertIn(powershell, diagnostic)
+                self.assertIn(expected_detail, diagnostic)
+                self.assertIn("native Windows", diagnostic)
+                self.assertIn("Git for Windows usr/bin", diagnostic)
+                self.assertIn("WindowsApps/WSL", diagnostic)
+                which.assert_called_once_with("bash")
+                run.assert_called_once()
+
+    def test_issue_50_wsl_first_fails_before_staging_or_cleanup(self) -> None:
+        bash = (
+            r"C:\Users\tester\AppData\Local\Microsoft\WindowsApps"
+            r"\bash.EXE"
+        )
+        powershell = r"C:\Program Files\WindowsPowerShell\powershell.EXE"
+        test = (
+            BootstrapCommandTests.test_run_failure_without_payload_makes_no_cleanup_call
+        )
+        adapter = BootstrapCommandTests(
+            "test_run_failure_without_payload_makes_no_cleanup_call"
+        )
+        with (
+            patch.dict(globals(), LOCAL_POWERSHELL=powershell),
+            patch("tests.test_agent_remote_powershell.shutil.which", return_value=bash),
+            patch(
+                "tests.test_agent_remote_powershell.subprocess.run",
+                return_value=completed_process(127, stderr="command not found"),
+            ) as run,
+            patch(
+                "tests.test_agent_remote_powershell.tempfile.TemporaryDirectory"
+            ) as staging,
+            self.assertRaises(RuntimeError) as raised,
+        ):
+            test.__wrapped__(adapter)
+
+        self.assertIn("Git for Windows usr/bin", str(raised.exception))
+        staging.assert_not_called()
+        run.assert_called_once()
 
 
 def bootstrap_argv(command: str, executable: str) -> list[str]:
@@ -259,7 +453,7 @@ class BootstrapCommandTests(unittest.TestCase):
             self.assertIn(".ps1", cleanup_command)
             self.assertNotIn(".dat", cleanup_command)
 
-        bash_executable = shutil.which("bash")
+        bash_executable = local_bash_executable()
         if LOCAL_POWERSHELL and bash_executable:
             with tempfile.TemporaryDirectory() as temp_dir:
                 env = {
@@ -320,7 +514,12 @@ class BootstrapCommandTests(unittest.TestCase):
         ):
             with (
                 self.subTest(case="pr35_F4_3_script_lookup_without_payload"),
-                cleanup_error_artifacts("script_lookup") as (_, run, home, staging),
+                cleanup_error_artifacts("script_lookup", bash_executable) as (
+                    _,
+                    run,
+                    home,
+                    staging,
+                ),
                 patch.object(agent_remote, "ssh_run", side_effect=run),
             ):
                 result = agent_remote.ssh_run_powershell("host", "exit 1")
@@ -372,7 +571,7 @@ class BootstrapCommandTests(unittest.TestCase):
             if expected_warning:
                 self.assertIn(expected_warning, mock_stderr.getvalue())
 
-        bash_executable = shutil.which("bash")
+        bash_executable = local_bash_executable()
         if LOCAL_POWERSHELL and bash_executable:
             with tempfile.TemporaryDirectory() as temp_dir:
                 env = {
@@ -432,7 +631,9 @@ class BootstrapCommandTests(unittest.TestCase):
         ):
             with (
                 self.subTest(case="pr35_F4_3_script_lookup_timeout_without_payload"),
-                cleanup_error_artifacts("script_lookup", timeout=True) as (
+                cleanup_error_artifacts(
+                    "script_lookup", bash_executable, timeout=True
+                ) as (
                     _,
                     run,
                     home,
@@ -728,7 +929,7 @@ class PayloadUploadTests(unittest.TestCase):
                     "warning: could not remove remote files", mock_stderr.getvalue()
                 )
 
-        bash_executable = shutil.which("bash")
+        bash_executable = local_bash_executable()
         if LOCAL_POWERSHELL and bash_executable:
             with tempfile.TemporaryDirectory() as temp_dir:
                 remote_home = os.path.join(temp_dir, "home")
@@ -834,11 +1035,10 @@ class PayloadUploadTests(unittest.TestCase):
                             "TEMP": temp_path,
                             "TMP": temp_path,
                         }
-                        bash = shutil.which("bash")
-                        if bash:
+                        if bash_executable:
                             run_cmd = bash_powershell_command(command)
                             return subprocess.run(
-                                [bash, "-c", run_cmd],
+                                [bash_executable, "-c", run_cmd],
                                 input=input_text,
                                 check=False,
                                 cwd=remote_home,
@@ -959,7 +1159,12 @@ class PayloadUploadTests(unittest.TestCase):
             ):
                 with (
                     self.subTest(case=f"pr35_F4_1_to_F4_3_run_{error}"),
-                    cleanup_error_artifacts(error) as (upload, run, home, staging),
+                    cleanup_error_artifacts(error, bash_executable) as (
+                        upload,
+                        run,
+                        home,
+                        staging,
+                    ),
                     patch.object(agent_remote, "scp_upload", side_effect=upload),
                     patch.object(agent_remote, "ssh_run", side_effect=run),
                 ):
@@ -1060,7 +1265,7 @@ class PayloadUploadTests(unittest.TestCase):
                     "warning: could not remove remote files", mock_stderr.getvalue()
                 )
 
-        bash_executable = shutil.which("bash")
+        bash_executable = local_bash_executable()
         if LOCAL_POWERSHELL and bash_executable:
             with tempfile.TemporaryDirectory() as temp_dir:
                 remote_home = os.path.join(temp_dir, "home")
@@ -1148,7 +1353,7 @@ class PayloadUploadTests(unittest.TestCase):
                             case=f"pr35_F4_1_to_F4_3_upload_{error}", timeout=timeout
                         ),
                         cleanup_error_artifacts(
-                            error, upload_failure=True, timeout=timeout
+                            error, bash_executable, upload_failure=True, timeout=timeout
                         ) as (upload, run, home, staging),
                         patch.object(agent_remote, "scp_upload", side_effect=upload),
                         patch.object(agent_remote, "ssh_run", side_effect=run),
