@@ -139,7 +139,7 @@ default) or is leaking cost to 5m-TTL prefix expiry.
   turn-iterator, shared by the analyzer and plotter.
 - `scripts/chart_runtime.py` - shared Chart.js version constants,
   CDN/inline download cache, and `<script>` tag builder used by
-  both plotters.
+  all three plotters.
 - `scripts/analyze-month.py` - JSONL walker, per-turn pricer, measured time
   extractor, and `sessions.csv` / `daily.csv` / `commands.csv` writer. It also
   prints the "COVERAGE vs /stats" guardrail.

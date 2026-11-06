@@ -1,0 +1,79 @@
+{
+  "tasks": {
+    "project-maintenance": {
+      "runs": [
+        {
+          "automated": [],
+          "head": "4e884bd61bca6df28d5a647d614dabccddfd652e",
+          "rejected": [
+            {
+              "action": "Decline new init.ps1, init.bat, and init.sh recovery scripts",
+              "detail": "The only repository-owned restore step is uv sync --locked; no tracked script references generated .claude content",
+              "kind": "clean_init_scripts_missing",
+              "reason": "Optional cross-platform recovery machinery would duplicate one restore command and add a permanent maintenance surface without a demonstrated defect"
+            },
+            {
+              "action": "Decline a new root on-save lint hook",
+              "detail": "No root shared agent settings exist; CI already runs Ruff, shellcheck, and Markdown lint per skill",
+              "kind": "onsave_hook",
+              "reason": "Low-confidence optional configuration with no evidenced current problem"
+            },
+            {
+              "action": "Decline a new repository-wide aislop gate",
+              "detail": "cost-estimator and project-lock already carry scoped .aislop/config.yml files",
+              "kind": "aislop",
+              "reason": "No demonstrated need for another permanent repo-wide quality gate"
+            },
+            {
+              "action": "Keep all eight unmerged remote branches",
+              "detail": "origin/agent/7509-raise-coverage-in-schoen-skills-, origin/agent/8669-targeting-a-windows-host-silentl, origin/chore/post-clean-init-standard, origin/docs/opencode-external-directory, origin/feat/reap-warm-worktree-pool, origin/feat/using-pr-crew-skill, origin/fix/codex-sandbox-release, origin/fix/restore-per-skill-lint-jobs",
+              "kind": "remote_branch_cleanup",
+              "reason": "Every branch has a non-empty unique diff, so none is safely deletable as merged; remote destructive actions are explicitly outside this job"
+            },
+            {
+              "action": "Keep regenerable verification artifacts",
+              "detail": ".venv, pytest caches, __pycache__, and coverage output; 38.43 MiB total",
+              "kind": "junk_files",
+              "reason": "Default keep: uv sync and pytest regenerate them and deleting them has no reviewer benefit"
+            },
+            {
+              "action": "Keep the three cost-estimator README screenshots",
+              "detail": "screenshot.png, screenshot-trend.png, and screenshot-compare.png are referenced by cost-estimator/README.md",
+              "kind": "large_tracked_files",
+              "reason": "Referenced documentation assets, not orphaned large files"
+            }
+          ],
+          "timestamp": "2026-11-06T00:53:06.682686Z",
+          "user_authorized": [
+            {
+              "action": "Refresh remote-tracking refs before branch research",
+              "detail": "git fetch --prune origin; no remote branch was deleted",
+              "kind": "branch_triage"
+            },
+            {
+              "action": "Pin portable script line endings",
+              "detail": "Added .gitattributes with *.sh text eol=lf and *.bat text eol=crlf; normalized three existing shell working files with dos2unix",
+              "kind": "clean_init_gitattributes_missing"
+            },
+            {
+              "action": "Correct the chart_runtime consumer count",
+              "detail": "cost-estimator/README.md now says all three plotters; plot-session.py, plot-trend.py, and plot-compare.py all import chart_runtime.py",
+              "kind": "docs_content_drift"
+            },
+            {
+              "action": "Run the repository CI checks on Linux with Python 3.13",
+              "detail": "agent-remote: 74 passed, 2 skipped; cost-estimator: 96 passed, 92.76% coverage; project-lock: 185 passed, 100% coverage; review evals: no tests (accepted exit 5); Ruff, Markdown, shellcheck, bash -n, and baked-toolchain probe passed",
+              "kind": "verification"
+            },
+            {
+              "action": "Track the maintenance action log",
+              "detail": "Created .maintenance.json and added the !.maintenance.json negation to .gitignore",
+              "kind": "maintenance_breadcrumb"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "version": 1
+}
