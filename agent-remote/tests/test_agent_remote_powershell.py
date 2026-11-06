@@ -806,6 +806,8 @@ class PayloadUploadTests(unittest.TestCase):
                 remote_home = os.path.join(temp_dir, "home")
                 os.makedirs(remote_home)
                 unavailable_temp = os.path.join(temp_dir, "unavailable_temp")
+                Path(unavailable_temp).touch()
+                self.assertTrue(os.path.isfile(unavailable_temp))
 
                 def fake_scp(
                     host: str,
