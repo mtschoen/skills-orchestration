@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -97,45 +98,71 @@ def test_release_exception_does_not_authorize_unproven_commands(release_case, al
     elif alteration == "glob-bracket":
         command = command.replace(str(root), f"{root}[a-z]")
     elif alteration == "glob-injection":
-        victim = root / "victim"
-        victim.mkdir()
-        victim_metadata = core.acquire(
-            victim, reason="victim", duration=timedelta(minutes=5), session="victim-session"
-        )
-        literal_directory = root / "[a-zA-Z0-9-]*"
-        literal_directory.mkdir()
-        literal_metadata = core.acquire(
-            literal_directory, reason="literal", duration=timedelta(minutes=5), session="old"
-        )
-        (root / "--force").touch()
-        (root / "--reason=reviewed").touch()
-        (root / f"--expect-lock-id={victim_metadata['lock_id']}").touch()
         script = Path(hook.__file__).parent.parent / "scripts" / "project-lock.py"
         command = (
-            f'"{sys.executable}" "{script}" release [a-zA-Z0-9-]* '
-            f"--lock-id {literal_metadata['lock_id']}"
+            f'"{sys.executable}" "{script}" release [a-zA-Z0-9-]* --lock-id {metadata["lock_id"]}'
         )
-        bash = shutil.which("bash")
-        if bash:
-            expansion = subprocess.run(
-                [
-                    bash,
-                    "-c",
-                    f'printf "%s\\n" release [a-zA-Z0-9-]* --lock-id {literal_metadata["lock_id"]}',
-                ],
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.splitlines()
-            assert "--force" in expansion
-            assert any(entry.endswith("victim") or entry == "victim" for entry in expansion)
     script = Path(hook.__file__).parent.parent / "scripts" / "project-lock.py"
     assert not authorizes_release(command, payload["cwd"], script)
     assert hook.evaluate({**payload, "tool_input": {"command": command}})[0] == 2
     if alteration == "glob-injection":
-        assert core.inspect(root / "victim")["locked"]
-        assert core.inspect(root / "[a-zA-Z0-9-]*")["locked"]
+        root_state = core.inspect(root)
+        assert root_state["locked"]
+        assert root_state["lock"]["lock_id"] == metadata["lock_id"]
+
+
+# Native Windows forbids literal asterisks in the attack directory name.
+@pytest.mark.skipif(
+    os.name == "nt", reason="literal asterisk directory is invalid on native Windows"
+)
+def test_glob_injection_expansion_preserves_literal_and_victim_locks(release_case):
+    root, _metadata, hook, _command, payload = release_case
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("Bash is required for literal glob expansion")
+
+    victim = root / "victim"
+    victim.mkdir()
+    victim_metadata = core.acquire(
+        victim, reason="victim", duration=timedelta(minutes=5), session="victim-session"
+    )
+    literal_directory = root / "[a-zA-Z0-9-]*"
+    literal_directory.mkdir()
+    literal_metadata = core.acquire(
+        literal_directory, reason="literal", duration=timedelta(minutes=5), session="old"
+    )
+    (root / "--force").touch()
+    (root / "--reason=reviewed").touch()
+    (root / f"--expect-lock-id={victim_metadata['lock_id']}").touch()
+    script = Path(hook.__file__).parent.parent / "scripts" / "project-lock.py"
+    command = (
+        f'"{sys.executable}" "{script}" release [a-zA-Z0-9-]* '
+        f"--lock-id {literal_metadata['lock_id']}"
+    )
+    expansion = subprocess.run(
+        [
+            bash,
+            "-c",
+            f'printf "%s\\n" release [a-zA-Z0-9-]* --lock-id {literal_metadata["lock_id"]}',
+        ],
+        cwd=str(root),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert "victim" in expansion
+    assert "--force" in expansion
+    assert "--reason=reviewed" in expansion
+    assert f"--expect-lock-id={victim_metadata['lock_id']}" in expansion
+
+    assert not authorizes_release(command, payload["cwd"], script)
+    assert hook.evaluate({**payload, "tool_input": {"command": command}})[0] == 2
+    victim_state = core.inspect(victim)
+    literal_state = core.inspect(literal_directory)
+    assert victim_state["locked"]
+    assert victim_state["lock"]["lock_id"] == victim_metadata["lock_id"]
+    assert literal_state["locked"]
+    assert literal_state["lock"]["lock_id"] == literal_metadata["lock_id"]
 
 
 def test_release_exception_requires_existing_lock(release_case):
