@@ -52,6 +52,26 @@ something has to know which repositories are yours. This is stated plainly in
 work. Everything else here, including all of the dispatch discipline, runs with
 no such dependency.
 
+## CI and coverage
+
+Python CI measures line coverage independently for `agent-remote/references`,
+`cost-estimator/scripts`, and `project-lock/scripts/project_lock`. The suites keep
+their existing behavioral gates, including cost-estimator's 92% floor and
+project-lock's branch-aware 100% floor. The coverage publisher sums covered lines
+and statements across all three JSON reports, then posts their line-weighted
+percentage as `pr-crew/coverage` for pull request heads, main, and merge-train
+candidates. A missing or invalid report produces an explicit error receipt instead
+of a partial or fabricated zero measurement.
+
+Run the publisher's tests and lint checks with:
+
+```bash
+uv sync --locked
+uv run --locked python -m pytest ci/tests -q
+uv run --locked ruff check ci
+uv run --locked ruff format --check ci
+```
+
 ## Skills that ship with project-tracker
 
 `find-task`, `capture-idea`, `promote-project` and `project-tracker-cli` do not

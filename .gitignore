@@ -6,6 +6,9 @@ __pycache__/
 *.pyc
 *.pyo
 .coverage
+/agent-remote/coverage.json
+/cost-estimator/coverage.json
+/project-lock/coverage.json
 
 # OS
 .DS_Store

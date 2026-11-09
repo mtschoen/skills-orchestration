@@ -26,6 +26,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Remove stale coverage reports
+        run: rm -f agent-remote/coverage.json cost-estimator/coverage.json project-lock/coverage.json
       - name: Detect toolchain baked into the runner image
         id: baked
         run: bash ci/baked-toolchain.sh python
@@ -38,24 +42,29 @@ jobs:
         run: |
           uv sync --locked
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: coverage status publisher
+        run: |
+          ruff check ci
+          ruff format --check ci
+          python -m pytest ci/tests -q
       - name: agent-remote
         working-directory: agent-remote
         run: |
           ruff check references tests
           ruff format --check references tests
-          python -m pytest tests -q
+          python -m pytest tests -q --cov=references --cov-report=term-missing --cov-report=json:coverage.json
       - name: cost-estimator
         working-directory: cost-estimator
         run: |
           ruff check scripts/ tests/ dev/
           ruff format --check scripts/ tests/ dev/
-          pytest tests/ --cov=scripts --cov-report=term-missing --cov-fail-under=92
+          pytest tests/ --cov=scripts --cov-report=term-missing --cov-report=json:coverage.json --cov-fail-under=92
       - name: project-lock
         working-directory: project-lock
         run: |
           ruff check scripts tests hooks
           ruff format --check scripts tests hooks
-          pytest -q
+          pytest -q --cov-report=term-missing --cov-report=json:coverage.json
       - name: review-in-parallel-pipelines
         working-directory: review-in-parallel-pipelines
         run: |
@@ -69,6 +78,11 @@ jobs:
           rc=$?
           if [ $rc -eq 0 ] || [ $rc -eq 5 ]; then exit 0; fi
           exit $rc
+      - name: Post coverage status
+        if: ${{ always() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 ci/post-coverage-status.py
 
   shellcheck:
     runs-on: ubuntu-latest
