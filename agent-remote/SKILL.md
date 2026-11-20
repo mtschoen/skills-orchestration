@@ -7,7 +7,7 @@ description: "Use when hardware, OS-specific tooling, local services, or verific
 
 ## Overview
 
-Give an agent the **"open a terminal"** affordance for remote work, instead of forcing it to pipe each command over ssh. The wrapper spawns an agent session (claude, opencode, agy, pi, or codex) on the remote host, in an isolated git worktree, with a warm shell where iteration is natural and state persists across commands. Returns a structured JSON result.
+Give an agent the **"open a terminal"** affordance for remote work, instead of forcing it to pipe each command over ssh. The wrapper spawns an agent session (claude, opencode, agy, or codex) on the remote host, in an isolated git worktree, with a warm shell where iteration is natural and state persists across commands. Returns a structured JSON result.
 
 **The pattern raw ssh produces:**
 
@@ -31,8 +31,8 @@ By default, the script attempts to auto-detect your current agent platform using
 
 However, **you are not restricted to the hosting environment's default.** You can cross-delegate to other agents or models using the CLI arguments:
 
-- Use `--agent <claude|opencode|agy|pi|codex>` to explicitly choose the remote execution framework.
-- Use `--model <model>` (or `-m`) to override the LLM model used by the remote agent (supported by `opencode`, `agy`, `pi`, and `codex`).
+- Use `--agent <claude|opencode|agy|codex>` to explicitly choose the remote execution framework.
+- Use `--model <model>` (or `-m`) to override the LLM model used by the remote agent (supported by `opencode`, `agy`, and `codex`).
 
 ## When to use this skill
 
@@ -149,7 +149,7 @@ The `run` output is JSON on stdout: `{success, branch, worktree_path, parent_com
 
 **Remote (per host you'll target):**
 
-1. **Target agent CLI must be installed.** E.g., `claude`, `opencode`, `agy`, `pi`, or `codex`. The wrapper's `probe` subcommand reports their presence.
+1. **Target agent CLI must be installed.** E.g., `claude`, `opencode`, `agy`, or `codex`. The wrapper's `probe` subcommand reports their presence.
 2. **An ssh key authorized for passwordless login.** `ssh-copy-id user@host` once. Windows remotes need only `sshd` for running commands; uploading files with `put_file` uses `scp` (Windows OpenSSH enables its `sftp` subsystem by default).
 3. **An existing checkout of the repo** at a known path on the remote. The wrapper creates a *sibling* worktree under `<parent-of-repo>/agent-remote-worktrees/`; it does not modify the existing checkout.
 

@@ -4,7 +4,7 @@ A skill that teaches an agent to divert work from its own metered harness to oth
 
 ## When it fires
 
-The orchestrator's pool is the constrained resource and a lane does not need it: "run this on a cheaper harness", "save my Claude tokens", "use another subscription for this sweep", fan-out jobs where built-in subagents would burn the scarce pool, or any time the agent is about to hand-roll headless CLI calls to claude, codex, gemini, agy, opencode, kimi, qwen, or pi.
+The orchestrator's pool is the constrained resource and a lane does not need it: "run this on a cheaper harness", "save my Claude tokens", "use another subscription for this sweep", fan-out jobs where built-in subagents would burn the scarce pool, or any time the agent is about to hand-roll headless CLI calls to claude, codex, gemini, agy, opencode, kimi, or qwen.
 
 ## What it does
 
