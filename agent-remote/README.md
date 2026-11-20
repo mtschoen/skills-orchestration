@@ -1,7 +1,7 @@
 # agent-remote
 
 A skill (and supporting wrapper script) that lets an agent orchestrator
-delegate work to an agent session (claude, opencode, agy, pi, or codex) running on a remote machine, inside an
+delegate work to an agent session (claude, opencode, agy, or codex) running on a remote machine, inside an
 isolated git worktree, returning structured results.
 
 ## Why
@@ -22,7 +22,6 @@ report."
 - [Claude Code](https://claude.com/claude-code)
 - [opencode](https://opencode.ai/docs/skills)
 - [Antigravity](https://antigravity.google/docs) (`agy`)
-- [pi](https://pi.dev/)
 - [Codex](https://developers.openai.com/codex/skills)
 
 ## Layout
