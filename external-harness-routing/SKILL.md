@@ -25,9 +25,13 @@ Never assume a harness exists or is logged in. Probe first:
 
 ```bash
 for cli in claude codex gemini agy opencode kimi qwen muse; do
-  command -v "$cli" >/dev/null 2>&1 && echo "$cli: $(command -v "$cli")"
+  if path=$(command -v "$cli"); then
+    echo "$cli: $path"
+  fi
 done
 ```
+
+A missing harness is a normal result, so a failed lookup is skipped without running `echo`. The loop still reports a failed final write instead of hiding it behind a loop-wide fallback.
 
 Then verify auth on each harness you plan to use with a cheap probe: a one-line "Reply with exactly: OK" prompt under a short timeout. Three fleet-verified auth facts:
 
