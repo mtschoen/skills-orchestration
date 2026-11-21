@@ -26,8 +26,10 @@ Never assume a harness exists or is logged in. Probe first:
 ```bash
 for cli in claude codex gemini agy opencode kimi qwen muse; do
   command -v "$cli" >/dev/null 2>&1 && echo "$cli: $(command -v "$cli")"
-done
+done || true
 ```
+
+A missing harness is a normal result, so the loop ends with `|| true`: without it the exit status is that of the last candidate's probe, and an absent final candidate reads as a failed inventory.
 
 Then verify auth on each harness you plan to use with a cheap probe: a one-line "Reply with exactly: OK" prompt under a short timeout. Three fleet-verified auth facts:
 
