@@ -71,6 +71,66 @@
               "kind": "maintenance_breadcrumb"
             }
           ]
+        },
+        {
+          "automated": [],
+          "head": "89834f16ebd2a74fa3b5d90b890eec7295252814",
+          "rejected": [
+            {
+              "action": "Decline new init.ps1, init.bat, and init.sh recovery scripts",
+              "detail": "The only repository-owned restore step is uv sync --locked; no tracked script references generated .claude content",
+              "kind": "clean_init_scripts_missing",
+              "reason": "Optional cross-platform recovery machinery would duplicate one restore command without a demonstrated defect"
+            },
+            {
+              "action": "Decline a new root on-save lint hook",
+              "detail": "No root shared agent settings exist; CI already runs Ruff per skill and Markdown lint and ShellCheck repository-wide",
+              "kind": "onsave_hook",
+              "reason": "Low-confidence optional configuration with no evidenced current problem"
+            },
+            {
+              "action": "Decline a new repository-wide aislop gate",
+              "detail": "project-lock already carries a scoped .aislop/config.yml",
+              "kind": "aislop",
+              "reason": "No demonstrated need for another permanent repo-wide quality gate"
+            },
+            {
+              "action": "Keep all eight unmerged remote branches",
+              "detail": "origin/agent/7509-raise-coverage-in-schoen-skills-, origin/agent/8669-targeting-a-windows-host-silentl, origin/chore/post-clean-init-standard, origin/docs/opencode-external-directory, origin/feat/reap-warm-worktree-pool, origin/feat/using-pr-crew-skill, origin/fix/codex-sandbox-release, origin/fix/restore-per-skill-lint-jobs",
+              "kind": "remote_branch_cleanup",
+              "reason": "All eight branch tips are not ancestors of origin/main and remote destructive actions are outside this job"
+            },
+            {
+              "action": "Keep regenerable verification artifacts",
+              "detail": ".venv, pytest caches, __pycache__, and .coverage created during local verification (gitignored)",
+              "kind": "junk_files",
+              "reason": "Default keep: uv sync and pytest regenerate them and they are untracked/gitignored"
+            },
+            {
+              "action": "Keep the three cost-estimator README screenshots",
+              "detail": "screenshot.png, screenshot-trend.png, and screenshot-compare.png are referenced by cost-estimator/README.md",
+              "kind": "large_tracked_files",
+              "reason": "Referenced documentation assets, not orphaned large files"
+            }
+          ],
+          "timestamp": "2026-12-06T20:20:00Z",
+          "user_authorized": [
+            {
+              "action": "Update scripts/roots.py description and consumers in cost-estimator/README.md",
+              "detail": "cost-estimator/README.md now documents reports_directory() and states that scripts/roots.py is imported by all CLI scripts in scripts/ (including hours_walltime.py added in #58, summarize.py, and all three plotters)",
+              "kind": "docs_content_drift"
+            },
+            {
+              "action": "Run the repository CI checks on Linux with Python 3.13",
+              "detail": "ci: 37 passed; agent-remote: 78 passed, 2 skipped, 57 subtests passed (95% coverage); cost-estimator: 122 passed (93.34% coverage); project-lock: 186 passed (100% coverage); review-in-parallel-pipelines: no tests (accepted exit 5); Ruff and shellcheck passed",
+              "kind": "verification"
+            },
+            {
+              "action": "Record the maintenance action log",
+              "detail": "Appended the 2026-12-06 maintenance run at 89834f16ebd2a74fa3b5d90b890eec7295252814 to .maintenance.json",
+              "kind": "maintenance_breadcrumb"
+            }
+          ]
         }
       ]
     }

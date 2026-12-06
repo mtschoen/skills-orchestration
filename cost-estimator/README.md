@@ -143,9 +143,9 @@ default) or is leaking cost to 5m-TTL prefix expiry.
 - `scripts/analyze-month.py` - JSONL walker, per-turn pricer, measured time
   extractor, and `sessions.csv` / `daily.csv` / `commands.csv` writer. It also
   prints the "COVERAGE vs /stats" guardrail.
-- `scripts/roots.py` - shared root resolution, date-bound parsers, and
-  `stats_file_for()`. Imported by the analyzer, `stats_cache.py`, and
-  `cache_ttl.py`.
+- `scripts/roots.py` - shared root resolution, date-bound parsers,
+  `stats_file_for()`, and `reports_directory()`. Imported by all CLI scripts in
+  `scripts/`.
 - `scripts/stats_cache.py` - reconciles surviving transcripts against the
   per-machine `/stats` `stats-cache.json`; flags cache-cleared days and
   reports coverage %. Standalone CLI + helpers the analyzer imports.
