@@ -304,8 +304,13 @@ was never present in the billed aggregate.
 ## Files in this skill
 
 An installed copy ships `SKILL.md`, `REPORT_TEMPLATE.md` (the report
-template step 4 follows), and `scripts/`. Every script the steps above
+template step 4 follows), `references/`, and `scripts/`. Every script the steps above
 reference is invoked directly as `python <skill-root>/scripts/<name>.py`.
+
+`scripts/hours_walltime.py` answers "how many wall-clock hours was I active,
+with parallel sessions counted once?" (`--since`/`--until` window it); the
+`references/cost-time-breakdown-prompt.md` template pairs it with the cost
+analysis for a combined cost + time breakdown.
 
 Four modules in `scripts/` are never invoked directly - they are shared
 helpers the others import so the logic cannot drift between them:

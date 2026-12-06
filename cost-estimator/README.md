@@ -163,6 +163,11 @@ default) or is leaking cost to 5m-TTL prefix expiry.
   prior window as an overlay chart (grouped bars + twin cumulative
   lines). Uses bucket-index within each window so paired bars are
   apples-to-apples wall-clock-relative slices.
+- `scripts/hours_walltime.py` - wall-clock active hours from transcripts with
+  parallel sessions unioned (per-day and per-week tables, last 30 days, raw
+  versus union overlap); `--since`/`--until` window it.
+- `references/cost-time-breakdown-prompt.md` - prompt template pairing the
+  cost analysis with `hours_walltime.py`.
 - `scripts/trend_data.py` - shared bucket math, CSV reader, and
   range parsers (month / range / duration). Imported by both
   `plot-trend.py` and `plot-compare.py`.
