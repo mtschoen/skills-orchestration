@@ -663,6 +663,24 @@ def ssh_put_file(
         )
 
 
+def _check_remote_result(
+    result: subprocess.CompletedProcess,
+    host: str,
+    remote_command: str,
+    *,
+    error_context: str = "",
+) -> str:
+    """Return stdout from a completed remote command, or raise if it failed."""
+    if result.returncode != 0:
+        context = f" ({error_context})" if error_context else ""
+        raise RuntimeError(
+            f"Remote command failed{context} on {host}: "
+            f"`{remote_command}`\nexit {result.returncode}\n"
+            f"stderr: {result.stderr}"
+        )
+    return result.stdout
+
+
 def ssh_check(
     host: str,
     remote_command: str,
@@ -672,14 +690,12 @@ def ssh_check(
 ) -> str:
     """Run a command, raise if it fails, return stdout."""
     result = ssh_run(host, remote_command, os_type=os_type)
-    if result.returncode != 0:
-        ctx = f" ({error_context})" if error_context else ""
-        raise RuntimeError(
-            f"Remote command failed{ctx} on {host}: "
-            f"`{remote_command}`\nexit {result.returncode}\n"
-            f"stderr: {result.stderr}"
-        )
-    return result.stdout
+    return _check_remote_result(
+        result,
+        host,
+        remote_command,
+        error_context=error_context,
+    )
 
 
 def compute_worktree_path(
@@ -1006,25 +1022,34 @@ def collect_result(
     # Files changed: diff against parent commit (includes committed changes)
     # plus any uncommitted changes (staged + unstaged + untracked).
     if os_type == "windows":
-        diff_out1 = ssh_run(
+        diff_command = f"git -C {quoted_wt} diff --name-only {quoted_parent}"
+        diff_output = _check_remote_result(
+            ssh_run(host, diff_command, os_type=os_type),
             host,
-            f"git -C {quoted_wt} diff --name-only {quoted_parent}",
-            os_type=os_type,
-        ).stdout
-        diff_out2 = ssh_run(
+            diff_command,
+            error_context="git diff",
+        )
+        untracked_command = f"git -C {quoted_wt} ls-files --others --exclude-standard"
+        untracked_output = _check_remote_result(
+            ssh_run(host, untracked_command, os_type=os_type),
             host,
-            f"git -C {quoted_wt} ls-files --others --exclude-standard",
-            os_type=os_type,
-        ).stdout
-        diff_out = f"{diff_out1}\n{diff_out2}"
+            untracked_command,
+            error_context="git ls-files",
+        )
+        combined_output = f"{diff_output}\n{untracked_output}"
     else:
-        diff_cmd = (
+        combined_command = (
             f"git -C {quoted_wt} diff --name-only {quoted_parent} && "
             f"git -C {quoted_wt} ls-files --others --exclude-standard"
         )
-        diff_out = ssh_run(host, diff_cmd, os_type=os_type).stdout
+        combined_output = _check_remote_result(
+            ssh_run(host, combined_command, os_type=os_type),
+            host,
+            combined_command,
+            error_context="git diff and git ls-files",
+        )
     files_changed = sorted(
-        {line.strip() for line in diff_out.splitlines() if line.strip()}
+        {line.strip() for line in combined_output.splitlines() if line.strip()}
     )
 
     cleanup_command = (

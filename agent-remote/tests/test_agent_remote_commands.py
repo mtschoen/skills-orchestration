@@ -494,6 +494,77 @@ class RunCommandTests(unittest.TestCase):
                     expected_error, payload.get("error_type", payload["error"])
                 )
 
+    def test_reports_failed_result_when_post_run_git_query_fails_so2(self) -> None:
+        scenarios = [
+            (
+                "posix-combined-query-fails-so2",
+                "posix",
+                "/srv/worktree",
+                [completed_process(128, stdout="", stderr="fatal: bad object parent")],
+                "diff --name-only",
+            ),
+            (
+                "windows-diff-query-fails-so2",
+                "windows",
+                "C:/srv/worktree",
+                [
+                    completed_process(
+                        128, stdout="", stderr="fatal: bad object parent"
+                    ),
+                    completed_process(0, stdout=""),
+                ],
+                "diff --name-only",
+            ),
+            (
+                "windows-untracked-query-fails-so2",
+                "windows",
+                "C:/srv/worktree",
+                [
+                    completed_process(0, stdout="modified.txt\n"),
+                    completed_process(
+                        128, stdout="", stderr="fatal: unable to read tree"
+                    ),
+                ],
+                "ls-files --others --exclude-standard",
+            ),
+        ]
+        for (
+            scenario_id,
+            operating_system,
+            worktree_path,
+            query_results,
+            expected_query_fragment,
+        ) in scenarios:
+            with self.subTest(case=scenario_id):
+                output = StringIO()
+                with (
+                    patch.object(
+                        agent_remote,
+                        "ensure_worktree",
+                        return_value=(worktree_path, "parent"),
+                    ),
+                    patch.object(
+                        agent_remote,
+                        "run_remote_agent",
+                        return_value=(0, "agent output", ""),
+                    ),
+                    patch.object(agent_remote, "ssh_check", return_value="parent\n"),
+                    patch.object(
+                        agent_remote,
+                        "ssh_run",
+                        side_effect=query_results,
+                    ),
+                    patch.dict(agent_remote.os.environ, {}, clear=True),
+                    redirect_stdout(output),
+                ):
+                    exit_code = agent_remote.cmd_run(run_arguments(os=operating_system))
+
+                payload = json.loads(output.getvalue())
+                self.assertEqual(exit_code, 4)
+                self.assertFalse(payload["success"])
+                self.assertNotIn("files_changed", payload)
+                self.assertIn(expected_query_fragment, payload["error"])
+
 
 class CleanupCommandTests(unittest.TestCase):
     def setUp(self) -> None:

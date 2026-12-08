@@ -523,6 +523,77 @@ class ResultCollectionTests(unittest.TestCase):
         self.assertEqual(result.stdout_tail, "")
         self.assertFalse(result.success)
 
+    def test_raises_when_git_file_query_fails_so2(self) -> None:
+        scenarios = [
+            (
+                "posix-combined-query-fails-so2",
+                "posix",
+                "/srv/worktree",
+                [completed_process(128, stdout="", stderr="fatal: bad object parent")],
+                "diff --name-only",
+                1,
+            ),
+            (
+                "windows-diff-query-fails-so2",
+                "windows",
+                "C:/srv/worktree",
+                [
+                    completed_process(
+                        128, stdout="", stderr="fatal: bad object parent"
+                    ),
+                    completed_process(0, stdout=""),
+                ],
+                "diff --name-only",
+                1,
+            ),
+            (
+                "windows-untracked-query-fails-so2",
+                "windows",
+                "C:/srv/worktree",
+                [
+                    completed_process(0, stdout="modified.txt\n"),
+                    completed_process(
+                        128, stdout="", stderr="fatal: unable to read tree"
+                    ),
+                ],
+                "ls-files --others --exclude-standard",
+                2,
+            ),
+        ]
+        for (
+            scenario_id,
+            operating_system,
+            worktree_path,
+            query_results,
+            expected_query_fragment,
+            expected_call_count,
+        ) in scenarios:
+            with self.subTest(case=scenario_id):
+                with (
+                    patch.object(agent_remote, "ssh_check", return_value="parent\n"),
+                    patch.object(
+                        agent_remote,
+                        "ssh_run",
+                        side_effect=query_results,
+                    ) as ssh_run,
+                    self.assertRaisesRegex(
+                        RuntimeError, expected_query_fragment
+                    ) as error_context,
+                ):
+                    agent_remote.collect_result(
+                        "host",
+                        worktree_path,
+                        "agent-remote/task",
+                        "parent",
+                        0,
+                        "agent output",
+                        "",
+                        os_type=operating_system,
+                    )
+
+                self.assertEqual(ssh_run.call_count, expected_call_count)
+                self.assertIn("exit 128", str(error_context.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
