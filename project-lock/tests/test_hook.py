@@ -6,10 +6,12 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
 from project_lock import core
 
 HOOK_PATH = Path(__file__).parents[1] / "hooks" / "pre_tool_use.py"
@@ -116,18 +118,36 @@ def test_no_lock_denies_with_acquire_recipe(nested_worktree_repo):
     assert "--session session-a" in result.stderr
 
 
-def test_scratch_path_with_no_git_ancestor_under_temp_allows_edit(tmp_path):
-    # tmp_path is itself under the system temp dir, so a non-Git target below
-    # it is true scratch space: no project root to coordinate.
-    target = tmp_path / "scratch" / "notes.txt"
+@pytest.fixture
+def owned_temp_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A test-owned directory registered as the system temp root.
+
+    `tmp_path` is not guaranteed to sit under a recognized temp root: pytest
+    `--basetemp` can move it anywhere. Point both `TMPDIR` (read by the hook
+    subprocess and by `_temp_roots()`) and the in-process `tempfile` cache at a
+    directory inside `tmp_path`, so the scratch carve-out is exercised the
+    same way wherever the base temp directory lives, provided it has no Git
+    ancestor.
+    """
+    root = tmp_path / "temp-root"
+    root.mkdir()
+    monkeypatch.setenv("TMPDIR", str(root))
+    monkeypatch.setattr(tempfile, "tempdir", str(root))
+    return root
+
+
+def test_scratch_path_with_no_git_ancestor_under_temp_allows_edit(owned_temp_root):
+    # A non-Git target below a recognized temp root is true scratch space:
+    # no project root to coordinate.
+    target = owned_temp_root / "scratch" / "notes.txt"
     result = run_hook(edit_payload(target))
     assert result.returncode == 0
     assert result.stderr == ""
 
 
-def test_scratch_path_with_no_git_ancestor_under_temp_allows_edit_in_process(tmp_path):
+def test_scratch_path_with_no_git_ancestor_under_temp_allows_edit_in_process(owned_temp_root):
     hook_module = load_hook_module()
-    target = tmp_path / "scratch" / "notes.txt"
+    target = owned_temp_root / "scratch" / "notes.txt"
     decision, message = hook_module.check_file_tool(edit_payload(target))
     assert decision == hook_module.ALLOW
     assert message == ""
