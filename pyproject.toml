@@ -9,6 +9,7 @@ dev = [
   "ruff==0.17.1",
   "pytest",
   "pytest-cov",
+  "tzdata",
 ]
 
 [tool.uv]
