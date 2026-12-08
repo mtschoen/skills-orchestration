@@ -37,8 +37,11 @@ def run_inventory_cases(tmp_path: Path):
     script = f"""inventory() {{
 {block}}}
 for case_dir in "$@"; do
+  cd "$case_dir" || exit 1
+  shell_dir=$PWD
   printf '%s\\n' '---'
-  PATH="$case_dir" inventory
+  printf 'dir=%s\\n' "$shell_dir"
+  PATH="$shell_dir" inventory
   printf 'status=%s\\n' "$?"
 done
 """
@@ -50,8 +53,10 @@ done
     )
     cases = []
     for record in result.stdout.split("---\n")[1:]:
-        output, status = record.rsplit("status=", 1)
-        cases.append((output, int(status)))
+        directory_line, remainder = record.split("\n", 1)
+        output, status = remainder.rsplit("status=", 1)
+        shell_dir = directory_line.removeprefix("dir=")
+        cases.append((shell_dir, output, int(status)))
     return candidates, missing_candidates, case_dirs, result, cases
 
 
@@ -62,11 +67,15 @@ def test_missing_candidates_are_reported_without_failing_inventory(tmp_path):
     )
     assert result.returncode == 0
     assert result.stderr == ""
-    for missing, bin_dir, (output, status) in zip(
+    for missing, bin_dir, (shell_dir, output, status) in zip(
         missing_candidates, case_dirs, cases, strict=True
     ):
+        # Bash spells the fixture directory its own way (Git Bash on Windows
+        # prints /c/... for C:\...), so expect the shell's spelling of the
+        # directory it entered, and check that spelling names the fixture.
+        assert shell_dir.rstrip("/").endswith(f"/{tmp_path.name}/{bin_dir.name}")
         expected = "".join(
-            f"{name}: {bin_dir / name}\n" for name in candidates if name != missing
+            f"{name}: {shell_dir}/{name}\n" for name in candidates if name != missing
         )
         assert output == expected
         assert status == 0
