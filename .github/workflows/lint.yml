@@ -37,6 +37,9 @@ jobs:
         if: steps.baked.outputs.python != 'true'
         with:
           python-version: '3.13'
+      - name: Install uv (GitHub-hosted runners only)
+        if: github.server_url == 'https://github.com'
+        run: bash ci/github-hosted-setup.sh
       - name: Install pinned ruff and test tools from uv.lock
         shell: bash
         run: |
@@ -78,8 +81,10 @@ jobs:
           rc=$?
           if [ $rc -eq 0 ] || [ $rc -eq 5 ]; then exit 0; fi
           exit $rc
+      # The status posts to the fleet Gitea statuses API and is read by pr-crew
+      # there; GitHub's API has no such route and its default token is read-only.
       - name: Post coverage status
-        if: ${{ always() }}
+        if: ${{ always() && github.server_url != 'https://github.com' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 ci/post-coverage-status.py
