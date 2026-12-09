@@ -8,7 +8,7 @@ The orchestrator's pool is the constrained resource and a lane does not need it:
 
 ## What it does
 
-Three steps: inventory which agent CLIs are installed and authenticated (with cheap probes and the silent-quota-exhaustion trap), pick the lane by capability tier instead of model name (orchestrator seat keeps judgment work; mid-tier is the implementation default; explicit model on every dispatch), and dispatch headlessly with the fleet-proven pattern - prompt file, tracked background run with a hard timeout, report file as the return channel, absolute paths, and a mandatory "STOP and report BLOCKED" clause for missing inputs. Includes a per-harness cheat sheet, hung-dispatch detection, and an honest take on interactive diversion.
+Three steps: inventory which agent CLIs are installed and authenticated (with cheap probes and the silent-quota-exhaustion trap), pick the lane by capability tier instead of model name (orchestrator seat keeps judgment work; mid-tier is the implementation default; explicit model on every dispatch), and dispatch headlessly with the fleet-proven pattern - prompt file, tracked background run with a hard timeout, report file as the return channel, absolute paths, and a mandatory "STOP and report BLOCKED" clause for missing inputs. Includes a per-harness cheat sheet (full per-CLI notes in [`references/harnesses.md`](references/harnesses.md)), hung-dispatch detection, and an honest take on interactive diversion.
 
 Companion skills: `agent-remote` (same idea across machines), `fleet-orchestration` (multi-repo dispatch and the fuller tier-routing rules), `superpowers:dispatching-parallel-agents` (built-in same-harness lanes).
 
