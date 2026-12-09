@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 
@@ -118,22 +119,44 @@ def test_no_lock_denies_with_acquire_recipe(nested_worktree_repo):
     assert "--session session-a" in result.stderr
 
 
-@pytest.fixture
-def owned_temp_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A test-owned directory registered as the system temp root.
+def git_free_parent_candidates(tmp_path: Path) -> Iterator[Path]:
+    """Try pytest's own tree before probing for system temp fallbacks."""
+    yield tmp_path
+    try:
+        system_temp = tempfile.gettempdir()
+    except FileNotFoundError:
+        pass
+    else:
+        yield Path(system_temp)
+    if os.name != "nt":
+        yield Path("/tmp")
+        yield Path("/var/tmp")
 
-    `tmp_path` is not guaranteed to sit under a recognized temp root: pytest
-    `--basetemp` can move it anywhere. Point both `TMPDIR` (read by the hook
-    subprocess and by `_temp_roots()`) and the in-process `tempfile` cache at a
-    directory inside `tmp_path`, so the scratch carve-out is exercised the
-    same way wherever the base temp directory lives, provided it has no Git
-    ancestor.
+
+@pytest.fixture
+def owned_temp_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A test-owned, Git-free directory registered as the system temp root.
+
+    `tmp_path` is not guaranteed to sit under a recognized temp root or outside
+    a Git working tree. Try only the listed candidates, rejecting any parent
+    we cannot inspect or write to. Register the resulting directory in both
+    `TMPDIR` (for the hook subprocess) and the in-process `tempfile` cache.
     """
-    root = tmp_path / "temp-root"
-    root.mkdir()
+    root = None
+    for parent in git_free_parent_candidates(tmp_path):
+        try:
+            if not parent.is_dir() or core.has_git_ancestor(parent):
+                continue
+            root = Path(tempfile.mkdtemp(prefix="project-lock-scratch-", dir=parent))
+        except OSError:
+            continue
+        break
+    if root is None:
+        pytest.skip("no writable Git-free directory is available to host a scratch root")
     monkeypatch.setenv("TMPDIR", str(root))
     monkeypatch.setattr(tempfile, "tempdir", str(root))
-    return root
+    yield root
+    shutil.rmtree(root, ignore_errors=True)
 
 
 def test_scratch_path_with_no_git_ancestor_under_temp_allows_edit(owned_temp_root):
