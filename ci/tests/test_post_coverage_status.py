@@ -422,6 +422,8 @@ def test_workflow_runs_publisher_tests_and_always_posts_with_actions_token():
     assert "ruff format --check ci" in python_job
     assert "python -m pytest ci/tests -q" in python_job
     assert "- name: Post coverage status" in python_job
-    assert "if: ${{ always() && github.server_url != 'https://github.com' }}" in python_job
+    assert (
+        "if: ${{ always() && github.server_url != 'https://github.com' }}" in python_job
+    )
     assert "GITHUB_TOKEN: ${{ github.token }}" in python_job
     assert python_job.rstrip().endswith("run: python3 ci/post-coverage-status.py")
