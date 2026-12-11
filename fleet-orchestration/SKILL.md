@@ -1,13 +1,13 @@
 ---
 name: fleet-orchestration
-description: "Use when dispatching across multiple local repositories, planning fleet work with project-tracker, or reserving or releasing warm worktree pool slots for costly builds. Extends superpowers parallel dispatch with cross-repo task triage, isolation, result review, and pool governance. Requires the superpowers plugin; fleet-wide enumeration needs project-tracker."
+description: "Use when dispatching across multiple local repositories, planning fleet work with project-tracker, reserving or releasing warm worktree pool slots for costly builds, or when the owner asks for a wide, go-wide or single-orchestrator session that covers every goal. Extends superpowers parallel dispatch with cross-repo task triage, isolation, result review, and pool governance. Requires the superpowers plugin; fleet-wide enumeration needs project-tracker."
 ---
 
 # Fleet Orchestration
 
 ## When to use
 
-Use when dispatching subagents across multiple LOCAL PROJECT REPOSITORIES - feature implementation, maintenance sweeps, or fleet-wide investigation across the user's project directory. Triggers: 'spawn agents to fix X across all my projects', 'run a maintenance pass', 'work on tasks from several repos at once', reserving or releasing a slot in a persistent warm worktree pool on a project whose first build is expensive (a large node_modules, a Rust target/, a populated ccache, a game engine's asset database), use of project-tracker CLI commands such as `list`, `find-dirty`, and `find-stale-maintenance` to plan multi-repo work. Extends superpowers:dispatching-parallel-agents with cross-repo governance. Fleet-wide enumeration requires project-tracker installed; without it, the user names the target repositories explicitly. Requires the superpowers plugin (dispatching-parallel-agents).
+Use when dispatching subagents across multiple LOCAL PROJECT REPOSITORIES - feature implementation, maintenance sweeps, or fleet-wide investigation across the user's project directory. Triggers: 'spawn agents to fix X across all my projects', 'run a maintenance pass', 'work on tasks from several repos at once', reserving or releasing a slot in a persistent warm worktree pool on a project whose first build is expensive (a large node_modules, a Rust target/, a populated ccache, a game engine's asset database), use of project-tracker CLI commands such as `list`, `find-dirty`, and `find-stale-maintenance` to plan multi-repo work, or the owner asking for a wide, go-wide or single-orchestrator session that runs every goal at once (see "Wide orchestrator sessions" below). Extends superpowers:dispatching-parallel-agents with cross-repo governance. Fleet-wide enumeration requires project-tracker installed; without it, the user names the target repositories explicitly. Requires the superpowers plugin (dispatching-parallel-agents).
 
 ## Relationship to `superpowers:dispatching-parallel-agents`
 
@@ -62,6 +62,10 @@ The single biggest fleet-orchestration failure mode is dispatching a vague task 
 - Refactor a module
 
 A feature pass needs the triage gate and user pre-approval below. A maintenance pass needs neither - definitionally bounded tasks just run, breadcrumbs prevent re-runs. **A maintenance task that suddenly needs a product call is a leaky abstraction**: stop, demote it to a feature task, and run it through the feature gate.
+
+## Wide orchestrator sessions (only when the owner asks)
+
+When the owner asks for a wide, go-wide or single-orchestrator session, one session runs every goal so he gets one stream of questions. Such a session narrows by itself: inherited handoff steps, his live thread and unmeasured scope all pull it toward one goal. **REQUIRED:** read `references/wide-session.md` at session start and keep its coverage table all session. Without that request, stay focused on the task at hand.
 
 ## Pre-dispatch triage (feature mode)
 
@@ -409,3 +413,4 @@ Re-running 5 minutes later returns only `["site"]`. Cheap.
 - Trusting "all tests pass" as proof of correctness for semantic changes.
 - Re-running maintenance tasks on projects that haven't changed since their last clean run.
 - Writing a yellow risk note without being able to articulate exactly what worried you.
+- In a wide session, spending every turn on the owner's live topic while no lanes run on the other goals.
