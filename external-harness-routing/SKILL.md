@@ -7,7 +7,7 @@ description: "Use when conserving primary-harness quota, reaching unavailable mo
 
 ## When to use
 
-Use when diverting work from the metered primary harness to other installed agent CLIs to conserve its quota or to reach models it does not offer. Triggers include "run this on a cheaper harness", "save my Claude tokens", "use another subscription for this sweep", "which agent CLIs are installed here", fan-out jobs where built-in subagents would burn the scarce pool, or before hand-rolling headless CLI calls to claude, codex, gemini, agy, opencode, kimi, qwen, or muse.
+Use when diverting work from the metered primary harness to other installed agent CLIs to conserve its quota or to reach models it does not offer. Triggers include "run this on a cheaper harness", "save my Claude tokens", "use another subscription for this sweep", "which agent CLIs are installed here", fan-out jobs where built-in subagents would burn the scarce pool, or before hand-rolling headless CLI calls to claude, codex, agy, opencode, kimi, qwen, or muse.
 
 ## Overview
 
@@ -24,7 +24,7 @@ Scope boundaries:
 Never assume a harness exists or is logged in. Probe first:
 
 ```bash
-for cli in claude codex gemini agy opencode kimi qwen muse; do
+for cli in claude codex agy opencode kimi qwen muse; do
   if path=$(command -v "$cli"); then
     echo "$cli: $path"
   fi
@@ -74,7 +74,6 @@ These CLIs drift fast - confirm any flag with `<cli> --help` on the current mach
 |---|---|---|---|
 | `claude` | `claude -p "prompt"` | `--model <id>` | Each `-p` call is a full session on the metered pool |
 | `codex` | `codex exec --cd <dir> - < prompt.md` | `-m <id>` | Demoted below `opencode` for every OpenAI-subscription lane; its `workspace-write` sandbox mounts `.git` read-only and on Windows blocks the user's TLS credential store and SSH profile files |
-| `gemini` | `gemini -p "prompt"` | `gemini -m <id>` | Print mode anchors relative paths wrong - absolute paths only |
 | `agy` | `agy --model <id-with-effort-suffix> --mode accept-edits --add-dir <dir> --print "<prompt>" --print-timeout 25m` | `agy --model <id>` (effort suffix included) | `--print` takes the prompt as its value; under `--mode accept-edits`, non-edit tools need an allow rule, so exit 0 with no report file is a failure |
 | `opencode` | `opencode run "prompt"` | `-m provider/model` | Default lane for the OpenAI subscription (read-only, review and write); take the id from your tier mapping, confirmed against `opencode models` |
 | `kimi` | `kimi -m <id> -p "prompt"` | `-m <id>` (before `-p`) | Run serially; swarm lanes go silent with no parent CPU for 30 to 45 minutes |

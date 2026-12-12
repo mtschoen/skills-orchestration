@@ -20,11 +20,6 @@ Part of the `external-harness-routing` skill: the flags and traps for each agent
 - To let a lane write its report outside the workdir, extend the sandbox with `-c 'sandbox_workspace_write.writable_roots=["C:/abs/path"]'` (the extra root shows in the banner's sandbox list). For curl or git fetch inside the sandbox add `-c sandbox_workspace_write.network_access=true`.
 - On Windows the sandbox launches commands via CreateProcessAsUserW, and the WindowsApps `pwsh.exe` alias intermittently fails with Windows error 1920 ("The file cannot be accessed by the system"). The model retries and continues, so a few of these in a run log are noise, not a hang.
 
-## gemini
-
-- Headless: `gemini -p "prompt"`; model: `gemini -m <id>`.
-- Print mode anchors relative paths wrong: absolute paths only.
-
 ## agy
 
 - Headless: `agy --model <id-with-effort-suffix> --mode accept-edits --add-dir <dir> --print "<prompt>" --print-timeout 25m`.
