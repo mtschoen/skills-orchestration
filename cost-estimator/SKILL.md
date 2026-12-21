@@ -243,19 +243,21 @@ two values rather than asserting one.
 
 ## Pricing table (canonical, inlined)
 
-The analyzer applies these rates per million tokens (verified 2026-10-02
+The analyzer applies these rates per million tokens (verified 2026-12-21
 against <https://platform.claude.com/docs/en/about-claude/pricing>). This
 table and `scripts/pricing.py` are the source of truth - keep the two in
 sync when rates change.
 
 | Model | Input | Output | Cache read |
 |---|---|---|---|
+| Fable 5.2 / Mythos 5.2 | $8 | $40 | 0.025x ($0.20) |
 | Fable 5.1 / Mythos 5.1 | $10 | $50 | 0.025x ($0.25) |
 | Fable 5 / Mythos | $10 | $50 | 0.1x |
-| Opus 5.5 | $4 | $20 | 0.05x ($0.20) |
+| Opus 5.6, 5.5 | $4 | $20 | 0.05x ($0.20) |
 | Opus 5, 4.8, 4.7, 4.6, 4.5 | $5 | $25 | 0.1x |
 | Opus 4.1, Opus 4 (retired) | $15 | $75 | 0.1x |
-| Sonnet 5.5, Sonnet 5 | $2 | $10 | 0.1x |
+| Sonnet 5.6, 5.5 | $2 | $10 | 0.05x ($0.10) |
+| Sonnet 5 | $2 | $10 | 0.1x |
 | Sonnet 4.6, 4.5, 4 | $3 | $15 | 0.1x |
 | Haiku 4.5 | $1 | $5 | 0.1x |
 | Haiku 3.5 (retired) | $0.80 | $4 | 0.1x |

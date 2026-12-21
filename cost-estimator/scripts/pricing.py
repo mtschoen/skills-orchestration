@@ -16,7 +16,7 @@ import re
 from datetime import datetime
 
 
-# Per-MTok rates, verified 2026-10-02 against the Anthropic pricing page
+# Per-MTok rates, verified 2026-12-21 against the Anthropic pricing page
 # (https://platform.claude.com/docs/en/about-claude/pricing). The family
 # rows below are the default for every version of a family; the rows in
 # VERSION_PRICES override them for versions whose published price
@@ -38,10 +38,12 @@ CACHE_READ_MULTIPLIER = 0.10
 # First match wins. Each row mirrors a published price that differs from
 # the family default above.
 VERSION_PRICES = (
+    # Fable 5.2 and Mythos 5.2: $8 / $40, cache reads at 0.025x base input.
+    (re.compile(r"(fable|mythos)-5-2"), 8.0, 40.0, 0.025),
     # Fable 5.1 and Mythos 5.1: cache reads at 0.025x base input.
     (re.compile(r"(fable|mythos)-5-1"), 10.0, 50.0, 0.025),
-    # Opus 5.5: $4 / $20, cache reads at 0.05x base input.
-    (re.compile(r"opus-5-5"), 4.0, 20.0, 0.05),
+    # Opus 5.5 and Opus 5.6: $4 / $20, cache reads at 0.05x base input.
+    (re.compile(r"opus-5-[56]"), 4.0, 20.0, 0.05),
     # Opus 4 and Opus 4.1 (retired): $15 / $75.
     (
         re.compile(r"opus-4(?:-1)?(?:[-@]\d{8})?(?:-v1:0)?(?:\[|$)"),
@@ -49,7 +51,10 @@ VERSION_PRICES = (
         75.0,
         CACHE_READ_MULTIPLIER,
     ),
-    # Sonnet 5 and Sonnet 5.5: $2 / $10 (the planned $3 / $15 step on
+    # Sonnet 5.5 and Sonnet 5.6: $2 / $10, cache reads at 0.05x base input.
+    # Must precede the Sonnet 5 row, whose pattern also matches these ids.
+    (re.compile(r"sonnet-5-[56]"), 2.0, 10.0, 0.05),
+    # Sonnet 5: $2 / $10 (the planned $3 / $15 step on
     # 2026-09-01 never happened). "sonnet-5" does not match "sonnet-4-5".
     (re.compile(r"sonnet-5(?:-|\[|$)"), 2.0, 10.0, CACHE_READ_MULTIPLIER),
     # Haiku 3.5 (retired): $0.80 / $4.
