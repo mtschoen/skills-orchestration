@@ -237,9 +237,13 @@ Always show the user that the number is defensible. The summary script
 already prints subagent-vs-parent breakdowns. When the user asks about
 a single specific number, also report what `ccusage monthly` says for
 the same range - they may diverge by a few percent (from subagent
-handling and the $0.01/web-search charge, not from 1M-tier pricing:
-both price the 1M tier at the flat rate). Bracket the truth between the
-two values rather than asserting one.
+handling and the $0.01/web-search charge). Every current model except
+Haiku 5.5 is billed at a flat rate across its context window. Haiku 5.5
+is priced per request by prompt length, counting all input tokens
+including cache reads and writes, with higher rates over 100,000 tokens
+(<https://platform.claude.com/docs/en/about-claude/pricing>, read
+2026-12-22). Bracket the truth between the two values rather than
+asserting one.
 
 ## Pricing table (canonical, inlined)
 

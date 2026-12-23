@@ -88,7 +88,11 @@ Subagent spend was ${SUB} ({PCT}% of total).
 across {LABELS}. Analyzer reports ${ANALYZER_TOTAL} - delta {DELTA}%.
 Where they disagree, treat **${LOW}–${HIGH}** as the honest bracketed
 range; residual gaps come from subagent handling and the $0.01/web-search
-charge, not 1M-tier pricing (both price `[1m]` at the flat rate).
+charge. Every current model except Haiku 5.5 is billed at a flat rate across
+its context window; Haiku 5.5 is priced per request by prompt length, counting
+all input tokens including cache reads and writes, with higher rates over
+100,000 tokens (<https://platform.claude.com/docs/en/about-claude/pricing>,
+read 2026-12-22).
 
 ## Top sessions
 
