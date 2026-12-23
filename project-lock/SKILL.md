@@ -128,7 +128,7 @@ Every force-clear is appended to `audit.jsonl` in the per-user state directory b
 - **gone** - no such process, or the pid belongs to a *different* process than the one nominated. Strong evidence of abandonment, and the evidence a force-clear wants.
 - **running** - the nominated process is alive, confirmed against its recorded start identity.
 - **running-unverified** - something holds that pid, but its identity could not be confirmed. Treat as running.
-- **unknown** - no process was nominated (the default), the lock was taken on another host, or this platform cannot answer. Start identity is read on Linux and Windows only.
+- **unknown** - no process was nominated (the default), the lock was taken on another host, or this platform cannot answer. Start identity is read on Linux, macOS and Windows.
 
 Liveness is **opt-in**, and `unknown` is the default for good reason. `acquire` fills `--owner-pid` from a recognized harness environment variable (Claude Code sets `CLAUDE_PID`) when the flag is omitted; pass it explicitly only to nominate a different durable process, and never the process running the command itself:
 
