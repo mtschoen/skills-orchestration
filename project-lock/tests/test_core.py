@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -243,7 +243,7 @@ def test_registry_cleanup(repository: Path) -> None:
 
 
 def test_helpers_and_failure_cleanup(repository: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert core.format_time(datetime(2026, 1, 1, tzinfo=UTC)) == "2026-01-01T00:00:00Z"
+    assert core.format_time(datetime(2026, 1, 1, tzinfo=timezone.utc)) == "2026-01-01T00:00:00Z"
     assert core.default_owner()
     assert core.current_branch(repository) == "main"
 

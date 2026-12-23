@@ -20,5 +20,6 @@ python scripts/project-lock.py --help
 - Lock acquisition must remain one atomic `mkdir` operation.
 - An elapsed estimate never makes a lock safe to steal automatically.
 - Keep runtime dependencies in the Python standard library.
+- Hook and CLI code must run on Python 3.9 (the macOS system `python3`). CI does not run 3.9, so run the suite under it before release.
 - Do not put machine-specific paths in shipped files.
 - Keep `TEST-REPORT.md` current and follow `SMOKE.md` before release.

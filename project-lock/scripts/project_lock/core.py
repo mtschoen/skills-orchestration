@@ -26,6 +26,7 @@ from .process_identity import owner_liveness, process_start_identity
 PROTOCOL_VERSION = 1
 MARKER_DIRECTORY_NAME = ".agent-lock"
 METADATA_FILE_NAME = "owner.json"
+TEXT_ENCODING = "utf-8"
 
 # Environment variables set by different agent harnesses to identify the
 # current session. Read only when a caller does not pass `--session`
@@ -271,7 +272,7 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     temporary_path = Path(temporary_name)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
+        with os.fdopen(descriptor, "w", encoding=TEXT_ENCODING, newline="\n") as stream:
             json.dump(payload, stream, indent=2, sort_keys=True)
             stream.write("\n")
             stream.flush()
@@ -283,7 +284,7 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
 
 def read_json(path: Path) -> dict[str, Any] | None:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding=TEXT_ENCODING))
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return None
     return payload if isinstance(payload, dict) else None
@@ -330,11 +331,11 @@ def ensure_git_ignore(root: Path) -> None:
         git_path = root / git_path
     exclude_path = git_path.resolve() / "info" / "exclude"
     exclude_path.parent.mkdir(parents=True, exist_ok=True)
-    existing = exclude_path.read_text(encoding="utf-8") if exclude_path.exists() else ""
+    existing = exclude_path.read_text(encoding=TEXT_ENCODING) if exclude_path.exists() else ""
     pattern = f"/{MARKER_DIRECTORY_NAME}/"
     if pattern not in existing.splitlines():
         prefix = "" if not existing or existing.endswith("\n") else "\n"
-        with exclude_path.open("a", encoding="utf-8", newline="\n") as stream:
+        with exclude_path.open("a", encoding=TEXT_ENCODING, newline="\n") as stream:
             stream.write(f"{prefix}{pattern}\n")
 
 
@@ -620,15 +621,14 @@ def list_locks() -> list[dict[str, Any]]:
     statuses: list[dict[str, Any]] = []
     for entry in sorted(registry_directory.glob("*.json")):
         metadata = read_json(entry)
-        if metadata is None or not metadata.get("root"):
-            continue
-        try:
-            status = inspect(Path(metadata["root"]))
-        except FileNotFoundError:
-            entry.unlink(missing_ok=True)
-            continue
-        if status["locked"]:
-            statuses.append(status)
-        else:
-            entry.unlink(missing_ok=True)
+        if metadata is not None and metadata.get("root"):
+            try:
+                status = inspect(Path(metadata["root"]))
+            except FileNotFoundError:
+                entry.unlink(missing_ok=True)
+                continue
+            if status["locked"]:
+                statuses.append(status)
+            else:
+                entry.unlink(missing_ok=True)
     return statuses
