@@ -4,13 +4,13 @@ Part of the `external-harness-routing` skill: the flags and traps for each agent
 
 ## claude
 
-- Headless: `claude -p "prompt"`; model: `--model <id>`.
+- Headless: `claude -p "prompt"`; model: `--model sonnet` (also `opus`, `haiku`). The alias resolves to the current version, so never type a versioned id from memory.
 - `--output-format json` for parsing.
 - Each `-p` call is a full session on the metered pool.
 
 ## codex
 
-- Headless: `codex exec --cd <dir> - < prompt.md`; model: `-m <id>`.
+- Headless: `codex exec --cd <dir> - < prompt.md`; model: `-m <id>`, with the id taken from the tier note (`feedback_model_tier_strategy`), never from memory.
 - **Demoted below `opencode` for every OpenAI-subscription lane** (read-only, review and write alike). Use the `opencode` section by default, and reach for `codex exec` only when a sandbox is the point and the lane needs no TLS, ssh, or user-profile reads. If codex is used anyway, keep it to edit-only lanes whose diff the orchestrator commits.
 - On Windows the `workspace-write` sandbox runs under a restricted token that cannot use the user's TLS credential store or read `~/.ssh` and `~/.config`. Even with `network_access=true`, a `writable_roots` entry, and a banner reading "network access enabled", authenticated curl fails with `curl: (35) schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS (0x8009030E)` and `git ls-remote` over ssh fails with `No ED25519 host key is known ... Host key verification failed`. `writable_roots` and `network_access` do not cure it.
 - The `workspace-write` sandbox mounts `.git` read-only, even in a standalone (non-worktree) clone, so a lane can edit and run tests but cannot `git commit` (`fatal: Unable to create .../.git/index.lock: Read-only file system`). The orchestrator must review and commit its diff by hand.
@@ -41,7 +41,7 @@ Part of the `external-harness-routing` skill: the flags and traps for each agent
 
 ## kimi
 
-- Headless: `kimi -m <id> -p "prompt"`. The model flag MUST precede the prompt flag: `kimi -p <msg> -m <model>` wedged kimi 0.31.1 at startup.
+- Headless: `kimi -m <id> -p "prompt"`. The model flag MUST precede the prompt flag: `kimi -p <msg> -m <model>` wedged kimi 0.31.1 at startup. Take `<id>` from the tier note (`feedback_model_tier_strategy`), never from memory.
 - `-p` is mutually exclusive with `--yolo` and `--auto` ("error: Cannot combine --prompt with --yolo"). Plain `-p` already executes tool calls non-interactively (git fetch, curl GET, and report-file writes all work under it).
 - `--add-dir <path>` combines with `-p` to widen the writable workspace.
 - Run dispatches serially, one at a time. Managed OAuth expiry needs an interactive login.
@@ -52,7 +52,7 @@ Part of the `external-harness-routing` skill: the flags and traps for each agent
 ## qwen
 
 - Headless: `qwen -m <id> --approval-mode yolo --output-format stream-json -p "prompt"`.
-- Always pass `-m <id>` explicitly: the CLI can carry a persisted model it cannot authenticate for, and another tool's config sync may re-pin it.
+- Always pass `-m <id>` explicitly: the CLI can carry a persisted model it cannot authenticate for, and another tool's config sync may re-pin it. Take `<id>` from the tier note (`feedback_model_tier_strategy`), never from memory.
 - Write lanes run `--approval-mode yolo` in a worktree (see the Qwen lane policy in SKILL.md). Without an explicit mode, the headless mode comes from `tools.approvalMode` in `~/.qwen/settings.json`; with it unset, qwen 0.24 runs `auto`, whose tool list has no write, edit or shell tool.
 - The stream-json `init` event lists `tools` and `permissionMode`: if `write_file` or `run_shell_command` is missing, abort and re-dispatch rather than wait out the budget.
 - Plain stdout is fully buffered until completion, so a healthy run can be silent for its entire duration (a 25-minute run can produce zero output and a correct report at the end). `stream-json` emits JSONL as it goes (add `--include-partial-messages` for token-level progress) and its `assistant` events name the answering model.
@@ -62,7 +62,7 @@ Part of the `external-harness-routing` skill: the flags and traps for each agent
 ## muse
 
 - Headless: `muse exec --prompt-file brief.md --approval-mode never --trust-workspace --reasoning-effort medium --no-session-log [--disable-write] [--max-model-steps N]`.
-- Model: `--model <id>`. The default in `~/.config/muse/settings.json` is the contributor tier; pass `--contributor-mode off` for anything not already public.
+- Model: `--model <id>`. The default in `~/.config/muse/settings.json` is the contributor tier; pass `--contributor-mode off` for anything not already public. Take `<id>` from the tier note (`feedback_model_tier_strategy`), never from memory.
 - Meta Muse Code on Meta's own pool, zero Anthropic or OpenAI quota. Provisional sonnet tier: headless probes at medium effort return exact file:line citations and find planted bugs.
 - Follow the Muse shell requirement in SKILL.md before any shell work. On Windows the elevated sandbox can block the shell even when `muse sandbox windows check` reports ready.
 - `--disable-write` disables only non-shell workspace filesystem writes, not shell writes.
