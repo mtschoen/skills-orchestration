@@ -16,14 +16,14 @@ import re
 from datetime import datetime
 
 
-# Per-MTok rates, verified 2026-12-21 against the Anthropic pricing page
+# Per-MTok rates, verified 2026-12-22 against the Anthropic pricing page
 # (https://platform.claude.com/docs/en/about-claude/pricing). The family
 # rows below are the default for every version of a family; the rows in
 # VERSION_PRICES override them for versions whose published price
 # differs. Accept that historical data will drift as prices change--these
 # are relative quantities we're tracking, not an invoice of real money
 # spend. Long-context requests (up to 1M tokens) bill at the same
-# per-token rates, so there is no long-context tier.
+# per-token rates for every model except those in LONG_PROMPT_PRICES.
 PRICES = {
     "fable": (10.0, 50.0),
     "opus": (5.0, 25.0),
@@ -57,8 +57,19 @@ VERSION_PRICES = (
     # Sonnet 5: $2 / $10 (the planned $3 / $15 step on
     # 2026-09-01 never happened). "sonnet-5" does not match "sonnet-4-5".
     (re.compile(r"sonnet-5(?:-|\[|$)"), 2.0, 10.0, CACHE_READ_MULTIPLIER),
+    # Haiku 5.5, prompts up to LONG_PROMPT_TOKEN_THRESHOLD: $0.10 / $0.50.
+    (re.compile(r"haiku-5-5"), 0.1, 0.5, CACHE_READ_MULTIPLIER),
     # Haiku 3.5 (retired): $0.80 / $4.
     (re.compile(r"haiku-3-5|3-5-haiku"), 0.8, 4.0, CACHE_READ_MULTIPLIER),
+)
+
+# Models priced by prompt length. A request whose prompt (input, cache
+# read and cache write tokens together) is over the threshold pays the
+# row below for all of its tokens. Same row shape as VERSION_PRICES.
+LONG_PROMPT_TOKEN_THRESHOLD = 100_000
+LONG_PROMPT_PRICES = (
+    # Haiku 5.5: $0.50 / $2.50.
+    (re.compile(r"haiku-5-5"), 0.5, 2.5, CACHE_READ_MULTIPLIER),
 )
 
 
@@ -82,17 +93,22 @@ def model_family(model_identifier):
     return None
 
 
-def price_for_model(model_identifier):
+def price_for_model(model_identifier, prompt_tokens=0):
     """(input, output, cache read multiplier) for a raw model id, or None.
 
-    A matching VERSION_PRICES row wins; otherwise the family default
-    applies. None means the id is not a recognized family.
+    `prompt_tokens` is one request's whole prompt (input + cache read +
+    cache write). Over the threshold, a matching LONG_PROMPT_PRICES row
+    wins. Otherwise a matching VERSION_PRICES row wins, then the family
+    default. None means the id is not a recognized family.
     """
     family = model_family(model_identifier)
     if family is None:
         return None
     name = model_identifier.lower()
-    for pattern, input_rate, output_rate, read_multiplier in VERSION_PRICES:
+    rows = VERSION_PRICES
+    if prompt_tokens > LONG_PROMPT_TOKEN_THRESHOLD:
+        rows = LONG_PROMPT_PRICES + VERSION_PRICES
+    for pattern, input_rate, output_rate, read_multiplier in rows:
         if pattern.search(name):
             return input_rate, output_rate, read_multiplier
     input_rate, output_rate = rates_for(family)
@@ -116,14 +132,15 @@ def cost_for_turn(
     cache_write_tokens,
     cache_write_1h_tokens=0,
 ):
-    """Dollar cost of one turn.
+    """Dollar cost of one turn, which is one API request.
 
     `cache_write_tokens` is the total cache write volume;
     `cache_write_1h_tokens` is the portion of it written with the
     1-hour TTL (usage.cache_creation.ephemeral_1h_input_tokens), billed
     at 2x base input. The rest bills at the 5-minute 1.25x rate.
     """
-    price = price_for_model(model_identifier)
+    prompt_tokens = input_tokens + cache_read_tokens + cache_write_tokens
+    price = price_for_model(model_identifier, prompt_tokens)
     if price is None:
         return 0.0
     input_rate, output_rate, read_multiplier = price

@@ -5,8 +5,9 @@ This cohesive CLI stays in one file because parsing, aggregation, and CSV output
 Walks all session JSONLs (parents + subagents) under one or more
 .claude/projects roots, dedupes assistant turns by message.id, and prices
 each turn per the canonical formula (per-model rates, flat across the
-1M-context tier, cache read 0.1x (0.05x Opus and Sonnet 5.5/5.6,
-0.025x Fable 5.1/5.2), cache write 1.25x for 5m and 2x for 1h TTL).
+1M-context tier except Haiku 5.5 over a 100,000-token prompt, cache read
+0.1x (0.05x Opus and Sonnet 5.5/5.6, 0.025x Fable 5.1/5.2), cache write
+1.25x for 5m and 2x for 1h TTL).
 
 Backs the retrospective half of the cost-estimator skill. Answers "what
 did I spend?" and "how much active time did I wait?" with per-session,

@@ -243,7 +243,7 @@ two values rather than asserting one.
 
 ## Pricing table (canonical, inlined)
 
-The analyzer applies these rates per million tokens (verified 2026-12-21
+The analyzer applies these rates per million tokens (verified 2026-12-22
 against <https://platform.claude.com/docs/en/about-claude/pricing>). This
 table and `scripts/pricing.py` are the source of truth - keep the two in
 sync when rates change.
@@ -259,6 +259,8 @@ sync when rates change.
 | Sonnet 5.6, 5.5 | $2 | $10 | 0.05x ($0.10) |
 | Sonnet 5 | $2 | $10 | 0.1x |
 | Sonnet 4.6, 4.5, 4 | $3 | $15 | 0.1x |
+| Haiku 5.5, prompt up to 100,000 tokens | $0.10 | $0.50 | 0.1x ($0.01) |
+| Haiku 5.5, prompt over 100,000 tokens | $0.50 | $2.50 | 0.1x ($0.05) |
 | Haiku 4.5 | $1 | $5 | 0.1x |
 | Haiku 3.5 (retired) | $0.80 | $4 | 0.1x |
 
@@ -276,7 +278,11 @@ says otherwise. Fast mode, batch discounts and the data residency
 multiplier are not modeled; the $0.01/web-search charge is not modeled
 either.
 
-The 1M-context tier (when `model.id` contains `[1m]`) bills at the SAME
+Haiku 5.5 is the one model priced by prompt length: each request's input,
+cache read and cache write tokens are added up, and a request over 100,000
+pays the higher row for all of its tokens.
+
+For every other model, the 1M-context tier (when `model.id` contains `[1m]`) bills at the SAME
 flat per-token rate - no surcharge above 200K (verified 2026-06 against
 `~/.claude.json` billing across 28 Opus[1m] sessions and current
 Anthropic docs). Earlier docs and this skill modeled a 2x doubling; it

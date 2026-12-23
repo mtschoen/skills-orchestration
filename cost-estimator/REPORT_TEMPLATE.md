@@ -188,11 +188,12 @@ specific dollar figures and session IDs.
 - Dedupes assistant turns by `message.id` to avoid the snapshot
   double-count gotcha.
 - Prices each turn per the canonical Anthropic rate table (per-model
-  rows, for example Opus 5.6 $4/$20, Sonnet 5.6 $2/$10, Haiku 4.5 $1/$5;
+  rows, for example Opus 5.6 $4/$20, Sonnet 5.6 $2/$10, Haiku 4.5 $1/$5, Haiku 5.5 $0.10/$0.50 up to a
+  100,000-token prompt and $0.50/$2.50 above;
   cache read 0.1x input rate except 0.05x Opus and Sonnet 5.5/5.6 and
   0.025x Fable 5.1/5.2;
-  cache write 1.25x for 5m and 2x for 1h; the 1M tier bills at the flat
-  rate, no surcharge).
+  cache write 1.25x for 5m and 2x for 1h; apart from Haiku 5.5, the 1M tier
+  bills at the flat rate, no surcharge).
 - Filters by first-entry timestamp into [start, end+1) UTC.
 - Sums `system/turn_duration.durationMs` for parent active time and reports
   subagent time separately to avoid double-counting concurrent work.

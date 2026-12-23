@@ -72,11 +72,56 @@ def test_pricing_helpers_cover_model_families_and_flat_rates():
         ("claude-sonnet-4-5", (3.0, 15.0, 0.1)),
         ("claude-haiku-4-5-20251001", (1.0, 5.0, 0.1)),
         ("claude-3-5-haiku-20241022", (0.8, 4.0, 0.1)),
+        ("claude-haiku-5-5", (0.1, 0.5, 0.1)),
+        ("anthropic.claude-haiku-5-5", (0.1, 0.5, 0.1)),
         ("opus", (5.0, 25.0, 0.1)),
     ],
 )
 def test_price_for_model_resolves_real_model_ids(model_identifier, expected):
     assert pricing.price_for_model(model_identifier) == expected
+
+
+def test_long_prompt_tier_matches_published_haiku_5_5_rates():
+    threshold = pricing.LONG_PROMPT_TOKEN_THRESHOLD
+    assert threshold == 100_000
+    assert pricing.price_for_model("claude-haiku-5-5", threshold) == (0.1, 0.5, 0.1)
+    assert pricing.price_for_model("claude-haiku-5-5", threshold + 1) == (0.5, 2.5, 0.1)
+    # Every other model is flat across the threshold.
+    assert pricing.price_for_model(
+        "claude-haiku-4-5", threshold + 1
+    ) == pricing.price_for_model("claude-haiku-4-5")
+
+
+@pytest.mark.parametrize("tokens_over_threshold", [0, 1])
+@pytest.mark.parametrize("cache_bucket", ["input", "cache_read", "cache_write"])
+def test_cost_for_turn_picks_haiku_5_5_tier_by_total_prompt_length(
+    tokens_over_threshold, cache_bucket
+):
+    """Prompt length is input plus cache reads plus cache writes."""
+    threshold = pricing.LONG_PROMPT_TOKEN_THRESHOLD
+    other = threshold // 2
+    tokens = {"input": 0, "cache_read": 0, "cache_write": 0}
+    tokens[cache_bucket] = threshold - other + tokens_over_threshold
+    tokens["cache_read" if cache_bucket != "cache_read" else "input"] += other
+    output_tokens = 1_000
+
+    input_rate, output_rate, read_multiplier = pricing.price_for_model(
+        "claude-haiku-5-5", threshold + tokens_over_threshold
+    )
+    expected = (
+        tokens["input"] * input_rate
+        + output_tokens * output_rate
+        + tokens["cache_read"] * input_rate * read_multiplier
+        + tokens["cache_write"] * input_rate * pricing.CACHE_WRITE_MULTIPLIER
+    ) / 1_000_000
+
+    assert pricing.cost_for_turn(
+        "claude-haiku-5-5",
+        tokens["input"],
+        output_tokens,
+        tokens["cache_read"],
+        tokens["cache_write"],
+    ) == pytest.approx(expected)
 
 
 def test_price_for_model_unknown_is_none():
