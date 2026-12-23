@@ -404,12 +404,12 @@ def test_governing_lock_no_marker_returns_none(nested_worktree_repo):
     assert core.governing_lock(nested_worktree_repo["sibling"] / "x.py") is None
 
 
-def test_nearest_worktree_root(nested_worktree_repo, tmp_path):
+def test_nearest_worktree_root(nested_worktree_repo, plain_directory):
     nested = nested_worktree_repo["nested"]
     assert core.nearest_worktree_root(nested / "deep" / "x.py") == core.canonical_path(nested)
-    plain = tmp_path / "plain2"
-    plain.mkdir()
-    assert core.nearest_worktree_root(plain / "x.py") == core.canonical_path(plain)
+    assert core.nearest_worktree_root(plain_directory / "x.py") == core.canonical_path(
+        plain_directory
+    )
 
 
 def test_deepest_existing_directory_resolves_existing_file(nested_worktree_repo):

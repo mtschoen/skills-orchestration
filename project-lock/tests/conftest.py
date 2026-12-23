@@ -52,6 +52,32 @@ def isolated_harness_identity(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def bounded_git_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop `git rev-parse` from climbing out of the test's own directory.
+
+    `--basetemp` (or TMPDIR) may sit inside a Git checkout. Without a ceiling,
+    a plain directory under tmp_path resolves to that checkout and a test lock
+    is written there. Hook subprocesses inherit the variable.
+    """
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", os.path.realpath(tmp_path.parent))
+
+
+@pytest.fixture
+def plain_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A directory with no Git ancestor, even when tmp_path is inside a checkout.
+
+    Root discovery also walks parents looking for `.git`, which the Git ceiling
+    does not affect, so hide any `.git` above tmp_path from this process.
+    """
+    enclosing = {parent / ".git" for parent in core.canonical_path(tmp_path).parents}
+    exists = Path.exists
+    monkeypatch.setattr(core.Path, "exists", lambda self: self not in enclosing and exists(self))
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    return plain
+
+
 def run_git_command(*arguments: str, cwd: Path) -> None:
     subprocess.run(
         ["git", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=", *arguments],
