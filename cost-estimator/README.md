@@ -32,7 +32,7 @@ axis). Hover any bar for model, top tools, tokens, and timestamp.
 ![Per-turn and cumulative cost trajectory for a single session](screenshot.png)
 
 ```bash
-python scripts/plot-session.py <session-id-prefix> --open
+python3 scripts/plot-session.py <session-id-prefix> --open
 # or pass a full JSONL path; --x time switches the x-axis to wall clock;
 # --inline-js embeds Chart.js so the page works offline.
 ```
@@ -54,8 +54,8 @@ The analyzer writes `commands.csv` alongside `sessions.csv` and `daily.csv`.
 To inspect one slash command across the selected range:
 
 ```bash
-python scripts/analyze-month.py ~/.claude/projects --month 2026-07
-python scripts/summarize.py --command /wrap
+python3 scripts/analyze-month.py ~/.claude/projects --month 2026-07
+python3 scripts/summarize.py --command /wrap
 ```
 
 The command summary reports measured duration, invocation count, session count,
@@ -68,7 +68,7 @@ After running `analyze-month.py` for the range you care about, render
 the aggregate trend:
 
 ```bash
-python scripts/plot-trend.py --month 2026-04 --open
+python3 scripts/plot-trend.py --month 2026-04 --open
 ```
 
 Stacked bars show per-machine cost in each bucket (day / week / month,
@@ -85,8 +85,8 @@ To check whether spend is trending up or down, render any window
 against the same-length prior window:
 
 ```bash
-python scripts/plot-compare.py --last 168h --open    # past 168h vs prior 168h
-python scripts/plot-compare.py --month 2026-04 --open  # April vs March
+python3 scripts/plot-compare.py --last 168h --open    # past 168h vs prior 168h
+python3 scripts/plot-compare.py --month 2026-04 --open  # April vs March
 ```
 
 The prior window is auto-derived (no second range to specify). The chart
@@ -114,7 +114,7 @@ trends over longer periods of time.
 for the full per-day breakdown run:
 
 ```bash
-python scripts/stats_cache.py ~/.claude/projects --month 2026-04
+python3 scripts/stats_cache.py ~/.claude/projects --month 2026-04
 ```
 
 It classifies each day as match / partial / **cleared** and reports a

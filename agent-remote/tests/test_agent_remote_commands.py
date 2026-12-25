@@ -566,6 +566,40 @@ class RunCommandTests(unittest.TestCase):
                 self.assertIn(expected_query_fragment, payload["error"])
 
 
+class CollectResultTests(unittest.TestCase):
+    def test_cleanup_command_names_the_local_python_launcher(self) -> None:
+        for platform, launcher in (
+            ("darwin", "python3"),
+            ("linux", "python3"),
+            ("win32", "python"),
+        ):
+            with (
+                self.subTest(platform=platform),
+                patch.object(agent_remote.sys, "platform", platform),
+                patch.object(agent_remote, "ssh_check", return_value="parent\n"),
+                patch.object(
+                    agent_remote, "ssh_run", return_value=completed_process(0)
+                ),
+            ):
+                result = agent_remote.collect_result(
+                    "host",
+                    "/worktree",
+                    "branch",
+                    "parent",
+                    0,
+                    "",
+                    "",
+                    os_type="posix",
+                )
+
+                self.assertTrue(
+                    result.cleanup_command.startswith(
+                        f"{launcher} agent-remote.py cleanup "
+                    ),
+                    result.cleanup_command,
+                )
+
+
 class CleanupCommandTests(unittest.TestCase):
     def setUp(self) -> None:
         agent_remote.clear_host_os_cache()

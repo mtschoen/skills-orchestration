@@ -20,7 +20,7 @@ Each call is a fresh shell. No persistent state. Quoting hell. Re-derives the en
 **The pattern this skill provides:**
 
 ```text
-python agent-remote.py run --host user@host --repo-path ~/project --prompt "..."
+python3 agent-remote.py run --host user@host --repo-path ~/project --prompt "..."
 ```
 
 One call. The remote agent works in a normal shell with full context until done.
@@ -92,7 +92,7 @@ git push origin local-changes-for-agent-remote
 If your local clone has **no shared git remote with the target host** (e.g. you work over a private LAN with no shared Git host between them), the simplest workaround is to put the file content in the prompt itself:
 
 ```bash
-python agent-remote.py run --host ... --prompt "Create a file at src/foo.py with this exact content:
+python3 agent-remote.py run --host ... --prompt "Create a file at src/foo.py with this exact content:
 <paste full file content here>
 Then run pytest and report results."
 ```
@@ -115,10 +115,10 @@ Baseline testing showed that agents who saw this framing in their prompt resiste
 
 ```bash
 # Probe a remote: verify ssh, agents, git, and the repo path are reachable
-python agent-remote.py probe --host user@host --repo-path /path/to/repo [--os auto|windows|posix]
+python3 agent-remote.py probe --host user@host --repo-path /path/to/repo [--os auto|windows|posix]
 
 # Run a task in a fresh remote worktree, returning structured JSON
-python agent-remote.py run \
+python3 agent-remote.py run \
   --host user@host \
   --repo-path /path/to/repo \
   --prompt "Build the thing, run it, paste the real output." \
@@ -130,20 +130,20 @@ python agent-remote.py run \
   [--extra-allow "Bash(sudo systemctl *)"]
 
 # Clean up a worktree+branch on the remote when you're done
-python agent-remote.py cleanup --host user@host --repo-path /path/to/repo --branch agent-remote/my-task [--os auto|windows|posix]
+python3 agent-remote.py cleanup --host user@host --repo-path /path/to/repo --branch agent-remote/my-task [--os auto|windows|posix]
 ```
 
 The `run` output is JSON on stdout: `{success, branch, worktree_path, parent_commit, new_commit, files_changed, agent_exit_code, stdout_tail, stderr_tail, cleanup_command}`. Parse it.
 
 ## Install
 
-**Local (per project that uses the skill):** add one permission rule to `.claude/settings.local.json` or `.gemini/settings.local.json` so subagents can invoke the wrapper without per-call prompts:
+**Local (per project that uses the skill):** add one permission rule to `.claude/settings.local.json` or `.gemini/settings.local.json` so subagents can invoke the wrapper without per-call prompts (on Windows write `python` instead of `python3`):
 
 ```json
 {
   "permissions": {
     "allow": [
-      "Bash(python *agent-remote.py *)"
+      "Bash(python3 *agent-remote.py *)"
     ]
   }
 }
@@ -179,7 +179,7 @@ When using `claude` as the remote agent, the wrapper writes a narrow `.claude/se
 ## Example
 
 ```bash
-python agent-remote.py run \
+python3 agent-remote.py run \
   --host user@remote-host \
   --repo-path /home/user/myrepo \
   --branch agent-remote/nvbw-2026-04-07 \
@@ -198,7 +198,7 @@ Returns (abbreviated):
   "files_changed": ["scripts/nvbw_runner.py", "tests/test_nvbw_runner.py"],
   "agent_exit_code": 0,
   "stdout_tail": "...real matrix output...",
-  "cleanup_command": "python agent-remote.py cleanup --host user@remote-host --branch agent-remote/nvbw-2026-04-07"
+  "cleanup_command": "python3 agent-remote.py cleanup --host user@remote-host --branch agent-remote/nvbw-2026-04-07"
 }
 ```
 

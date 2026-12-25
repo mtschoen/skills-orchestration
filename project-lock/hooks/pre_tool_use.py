@@ -5,7 +5,8 @@ Denies Edit/Write/NotebookEdit calls whose target is governed by another
 session's cooperative lock, and denies unlocked writes with the exact acquire
 command. Bash coverage is bounded: cwd jurisdiction plus absolute-path-token
 scan. Fail-open by design: cooperative coordination must not brick the
-harness on its own bugs.
+harness on its own bugs. A failure still exits 1 with one line on stderr, which
+the harness shows to the user without blocking the call.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ from project_lock.git_admin import (
 FILE_TOOL_PATH_KEYS = {"Edit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 ALLOW = 0
 DENY = 2
+HOOK_FAILED = 1
 READ_ONLY_COMMANDS = frozenset(
     {"ls", "cat", "head", "tail", "grep", "rg", "pwd", "echo", "which", "type"}
 )
@@ -96,6 +98,11 @@ def describe_lock(governed: dict) -> str:
     )
 
 
+def interpreter_name() -> str:
+    # Stock macOS has no `python`; Windows installers do not provide `python3`.
+    return "python" if sys.platform == "win32" else "python3"
+
+
 def acquire_recipe(target: str, session_id: str) -> str:
     root = nearest_worktree_root(target)
     script = Path(__file__).resolve().parents[1] / "scripts" / "project-lock.py"
@@ -103,7 +110,7 @@ def acquire_recipe(target: str, session_id: str) -> str:
     return (
         f"project-lock: no lock held for {root}\n"
         "  Acquire one before writing:\n"
-        f'  python "{script}" acquire "{root}" --reason "<why>" '
+        f'  {interpreter_name()} "{script}" acquire "{root}" --reason "<why>" '
         f"--duration 30m{session_flag}\n"
         "  Then retry this edit."
     )
@@ -117,7 +124,7 @@ def git_admin_refusal(target: str, checkout: Path, session_id: str) -> str:
         f"  It is shared by every worktree, and owned by the checkout at {checkout}.\n"
         "  Another worktree of this repository is locked, so claim that checkout\n"
         "  first and you are in charge of the repository:\n"
-        f'  python "{script}" acquire "{checkout}" --reason "<why>" '
+        f'  {interpreter_name()} "{script}" acquire "{checkout}" --reason "<why>" '
         f"--duration 30m{session_flag}\n"
         "  Then retry this edit."
     )
@@ -269,8 +276,9 @@ def main() -> int:
         payload = json.load(sys.stdin)
         decision, message = evaluate(payload)
     except Exception as error:  # fail-open by design
-        print(f"project-lock hook error (allowing): {error}", file=sys.stderr)
-        return ALLOW
+        detail = " ".join(f"{type(error).__name__}: {error}".split())
+        print(f"project-lock hook error (allowing, NOT checked): {detail}", file=sys.stderr)
+        return HOOK_FAILED
     if message:
         print(message, file=sys.stderr)
     if mode == "warn":

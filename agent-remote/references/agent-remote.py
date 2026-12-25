@@ -1052,8 +1052,9 @@ def collect_result(
         {line.strip() for line in combined_output.splitlines() if line.strip()}
     )
 
+    launcher = "python" if sys.platform == "win32" else "python3"
     cleanup_command = (
-        f"python agent-remote.py cleanup "
+        f"{launcher} agent-remote.py cleanup "
         f"--host {shlex.quote(host)} "
         f"--branch {shlex.quote(branch)}"
     )

@@ -7,11 +7,11 @@ The repository contains a skill plus a dependency-free Python CLI. Agents check 
 ## Quick start
 
 ```bash
-python scripts/project-lock.py check .
-python scripts/project-lock.py acquire . --reason "main session" --duration 2h --strategy worktree
-python scripts/project-lock.py list
-python scripts/project-lock.py watch
-python scripts/project-lock.py release . --lock-id <id>
+python3 scripts/project-lock.py check .
+python3 scripts/project-lock.py acquire . --reason "main session" --duration 2h --strategy worktree
+python3 scripts/project-lock.py list
+python3 scripts/project-lock.py watch
+python3 scripts/project-lock.py release . --lock-id <id>
 ```
 
 A lock is the atomic directory `<root>/.agent-lock/`, with versioned metadata in `owner.json`. Git's local exclude file hides the marker from `git status`. Per-user SQLite serialization makes acquire, renew, and release generation-safe, and a per-user registry powers the watcher.
@@ -19,7 +19,7 @@ A lock is the atomic directory `<root>/.agent-lock/`, with versioned metadata in
 Elapsed estimates become **overdue**, never automatically free. Clear an abandoned lock only after verifying its owner is gone:
 
 ```bash
-python scripts/project-lock.py release /path/to/project --force \
+python3 scripts/project-lock.py release /path/to/project --force \
   --expect-lock-id <the id you verified> --reason "owner session exited"
 ```
 
@@ -41,7 +41,7 @@ The shell guard recognizes plain PowerShell read cmdlets as read-only. Expressio
 script blocks and writes in the same command stay conservatively classified as
 mutating; this remains a cooperative heuristic rather than a shell security boundary.
 
-A simple `python <installed-script> release <path> --lock-id <id>` is allowed
+A simple `python3 <installed-script> release <path> --lock-id <id>` is allowed
 across session identities when the token matches the current lock. Use the CLI
 from the same installation as the hook. The exception rejects extra arguments,
 shell expansion, redirection, and appended commands. The CLI checks the token
@@ -84,7 +84,7 @@ For example on Claude Code, use any `settings.json` (portable form, no machine p
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$HOME/.claude/skills/project-lock/hooks/pre_tool_use.py\""
+            "command": "python3 \"$HOME/.claude/skills/project-lock/hooks/pre_tool_use.py\""
           }
         ]
       }
@@ -93,9 +93,9 @@ For example on Claude Code, use any `settings.json` (portable form, no machine p
 }
 ```
 
-Windows settings use `%USERPROFILE%` semantics: expand via `$env:USERPROFILE` or write an absolute per-machine path. Settings are per-machine config, not a shipped file, so this snippet is a template to adapt, not something the installer writes for you.
+The hook needs Python 3.9 or newer, standard library only; the stock macOS `python3` works. On Windows, write `python` instead of `python3` in the command. Windows settings use `%USERPROFILE%` semantics: expand via `$env:USERPROFILE` or write an absolute per-machine path. Settings are per-machine config, not a shipped file, so this snippet is a template to adapt, not something the installer writes for you.
 
-The hook denies `Edit`/`Write`/`NotebookEdit` calls whose target is governed by another session's lock: Git checkout or not, any registered `.agent-lock/` marker above the target governs it. When nothing is registered, the hook denies with the exact acquire command (including `--session` when the payload carries one), including in non-Git project directories, since agents still need to coordinate writes there. The only exception is true scratch space: a target with no `.git` anywhere above it (`has_git_ancestor()`) *and* under a recognized system temp location (`is_under_temp_dir()`) is always allowed, since there is no project to coordinate. On Windows, "recognized system temp location" means `tempfile.gettempdir()` and `$TMPDIR` only; the `/tmp`, `/private/tmp`, and `/var/folders` literals are POSIX mount paths and are not probed there, since they resolve as drive-relative on Windows rather than denoting "no recognized temp location". A Git checkout under a temp mount (e.g. a test fixture under `/tmp`) still has its own `.git` and is enforced normally. For `Bash`, the command is split into segments on `;`, `&`, `|`, and newlines, and each segment is classified independently; the call is denied only when the session's cwd sits in a foreign jurisdiction and the command is not read-only, or when a non-read-only command spells out an absolute path (including `~`- or `$VAR`-prefixed forms, expanded before comparison) under a registered foreign lock. Read-only recognition covers a fixed allowlist (`ls`, `cat`, `head`, `tail`, `grep`, `rg`, `pwd`, `echo`, `which`, `type`), `find` without a mutating flag (`-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint*`, `-fls`), and `git status`/`log`/`diff`/`show`/`ls-files`/`rev-parse`. `git branch` and `git remote` are deliberately treated as non-read-only across the board: their mutating forms are indistinguishable from their read forms to a word-level classifier, so the safe default is to require a lock. Any segment containing `>`, `$(`, a backtick, `<(`, or `--output` is treated as a write regardless of the leading command. Enforcement modes: `PROJECT_LOCK_ENFORCE=deny` (default), `warn` (logs but allows), `off`. The hook fails open on its own errors so a bug in the check never bricks the harness.
+The hook denies `Edit`/`Write`/`NotebookEdit` calls whose target is governed by another session's lock: Git checkout or not, any registered `.agent-lock/` marker above the target governs it. When nothing is registered, the hook denies with the exact acquire command (including `--session` when the payload carries one), including in non-Git project directories, since agents still need to coordinate writes there. The only exception is true scratch space: a target with no `.git` anywhere above it (`has_git_ancestor()`) *and* under a recognized system temp location (`is_under_temp_dir()`) is always allowed, since there is no project to coordinate. On Windows, "recognized system temp location" means `tempfile.gettempdir()` and `$TMPDIR` only; the `/tmp`, `/private/tmp`, and `/var/folders` literals are POSIX mount paths and are not probed there, since they resolve as drive-relative on Windows rather than denoting "no recognized temp location". A Git checkout under a temp mount (e.g. a test fixture under `/tmp`) still has its own `.git` and is enforced normally. For `Bash`, the command is split into segments on `;`, `&`, `|`, and newlines, and each segment is classified independently; the call is denied only when the session's cwd sits in a foreign jurisdiction and the command is not read-only, or when a non-read-only command spells out an absolute path (including `~`- or `$VAR`-prefixed forms, expanded before comparison) under a registered foreign lock. Read-only recognition covers a fixed allowlist (`ls`, `cat`, `head`, `tail`, `grep`, `rg`, `pwd`, `echo`, `which`, `type`), `find` without a mutating flag (`-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint*`, `-fls`), and `git status`/`log`/`diff`/`show`/`ls-files`/`rev-parse`. `git branch` and `git remote` are deliberately treated as non-read-only across the board: their mutating forms are indistinguishable from their read forms to a word-level classifier, so the safe default is to require a lock. Any segment containing `>`, `$(`, a backtick, `<(`, or `--output` is treated as a write regardless of the leading command. Enforcement modes: `PROJECT_LOCK_ENFORCE=deny` (default), `warn` (logs but allows), `off`. The hook fails open on its own errors so a bug in the check never bricks the harness: the call proceeds, and the hook exits 1 with one stderr line, which Claude Code shows to you as a failed hook.
 
 Git administration state is shared by every worktree, so it answers to the *governing checkout* - the one whose `.git` the path belongs to, normally the main worktree - rather than to whichever lock happens to sit above the path. A direct file-tool write is allowed when the session holds that checkout's lock, or when nothing anywhere in the repository is locked; it is denied when another session holds that checkout, or when it is unlocked while some other worktree of the repository is locked. Holding the main checkout therefore means being in charge of the repository, and claiming it is the only way in - there is no separate override, which keeps the authority visible to other agents. This matters because Git has no command for some legitimate edits: `.git/info/exclude` and `.git/hooks/*` have no porcelain equivalent, and a `config` too malformed to parse cannot be repaired with `git config`.
 

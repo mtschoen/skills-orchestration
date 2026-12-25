@@ -40,7 +40,8 @@ class RecordingOpener:
 
 
 def write_reports(root: Path, totals=DEFAULT_TOTALS) -> None:
-    for report_path, suite_totals in zip(REPORT_PATHS, totals, strict=True):
+    assert len(REPORT_PATHS) == len(totals)
+    for report_path, suite_totals in zip(REPORT_PATHS, totals):
         destination = root / report_path.relative_to(ROOT)
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(json.dumps({"totals": suite_totals}), encoding="utf-8")

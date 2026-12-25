@@ -27,6 +27,8 @@ Output:
   <responses-dir>/grading_summary.json - aggregate
 """
 
+from __future__ import annotations
+
 import argparse
 import fnmatch
 import json

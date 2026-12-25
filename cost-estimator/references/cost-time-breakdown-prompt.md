@@ -18,7 +18,7 @@ PART 1 - COST: invoke the cost-estimator skill for that range.
 PART 2 - WALL-CLOCK TIME: reuse the exact project roots selected for Part 1.
 Pass the same positional paths for [ROOT ...], or omit them if Part 1 used
 the environment or default root. Run
-`python <skill-root>/scripts/hours_walltime.py [ROOT ...] --since <start> --until <end>`
+`python3 <skill-root>/scripts/hours_walltime.py [ROOT ...] --since <start> --until <end>`
 (<skill-root> is the installed cost-estimator skill directory). It computes
 active hours with parallel sessions counted once (union of engagement
 bursts), not summed session durations. Fold its output in.

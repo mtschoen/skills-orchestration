@@ -16,7 +16,7 @@ Coordinate agent writes with an advisory lock at the project or Git worktree roo
 Before the first write, mutating command, branch operation, dependency install, formatter, or generated-file update in **every project you touch**:
 
 1. Resolve this skill's `scripts/project-lock.py` path.
-2. Run `python <script> check <target-path>`.
+2. Run `python3 <script> check <target-path>`.
 3. If free, acquire before changing anything.
 4. If locked, follow the reported advice. Do not edit first and negotiate later.
 
@@ -24,7 +24,7 @@ Reads and non-mutating inspection do not require a lock.
 
 ## Enforcement
 
-Installations may wire `hooks/pre_tool_use.py` as `PreToolUse` hook (matcher `Edit|Write|NotebookEdit|Bash`). It denies file edits governed by another session's lock and denies unlocked edits with the exact acquire command to run (including `--session` when the payload carries a session id). Bash commands are split into segments on `;`, `&`, `|`, and newlines, and each segment is classified independently. Bash calls are denied only when the session's cwd sits in a foreign jurisdiction and the command is not read-only, or when a non-read-only command references an absolute path (including `~`- or `$VAR`-prefixed forms, expanded before comparison) under a registered foreign lock. Modes: `PROJECT_LOCK_ENFORCE=deny` (default), `warn`, `off`. The hook fails open on its own errors. If the hook is not wired and this skill arrived as part of a skill pack, check whether the pack's installer provides a hook offer flow (a command that checks hook registration state and records the user's yes / no / later decision) and use that flow to prompt the user instead of suggesting manual registration, so the user is asked at most once.
+Installations may wire `hooks/pre_tool_use.py` as `PreToolUse` hook (matcher `Edit|Write|NotebookEdit|Bash`). It denies file edits governed by another session's lock and denies unlocked edits with the exact acquire command to run (including `--session` when the payload carries a session id). Bash commands are split into segments on `;`, `&`, `|`, and newlines, and each segment is classified independently. Bash calls are denied only when the session's cwd sits in a foreign jurisdiction and the command is not read-only, or when a non-read-only command references an absolute path (including `~`- or `$VAR`-prefixed forms, expanded before comparison) under a registered foreign lock. Modes: `PROJECT_LOCK_ENFORCE=deny` (default), `warn`, `off`. The hook fails open on its own errors and reports them as a failed hook (exit 1). If the hook is not wired and this skill arrived as part of a skill pack, check whether the pack's installer provides a hook offer flow (a command that checks hook registration state and records the user's yes / no / later decision) and use that flow to prompt the user instead of suggesting manual registration, so the user is asked at most once.
 
 **Git administration state** answers to the *governing checkout* rather than to whichever lock sits above the path. Refs, config, and the worktree registry are shared by every worktree, so an ordinary worktree lock cannot speak for them. The governing checkout is the one whose `.git` the path belongs to, which for repository-wide state is the main worktree; holding its lock means being in charge of the repository. A direct file-tool write is:
 
@@ -50,7 +50,7 @@ Unlocked Bash is allowed by design: acquiring a lock itself requires running a c
 Give other agents enough context to decide whether to wait or use a worktree:
 
 ```bash
-python <script> acquire <project-path> \
+python3 <script> acquire <project-path> \
   --reason "fix XYZ and run its focused tests" \
   --duration 30s \
   --strategy wait
@@ -70,7 +70,7 @@ Capture the returned `lock id`; it proves ownership for renew and release. A Git
 
 `check` exits `3` and prints owner, reason, expected completion, branch, and advice.
 
-- **wait**: use `python <script> wait <path> --timeout 5m`, or do unrelated read-only work and check again.
+- **wait**: use `python3 <script> wait <path> --timeout 5m`, or do unrelated read-only work and check again.
 - **worktree**: create a separate branch and Git worktree. Acquire a lock inside that new worktree before writing there.
 - **overdue**: overdue means the estimate was wrong, not that the lock is free. Contact the owner or ask the user. Force-clear only after verifying the session is abandoned.
 
@@ -81,13 +81,13 @@ Never reuse Git's internal `.lock` files. `git worktree lock` prevents pruning; 
 Renew before the estimate expires:
 
 ```bash
-python <script> renew <path> --lock-id <id> --duration 20m
+python3 <script> renew <path> --lock-id <id> --duration 20m
 ```
 
 Release immediately after the last mutation, including on failure or when abandoning the task:
 
 ```bash
-python <script> release <path> --lock-id <id>
+python3 <script> release <path> --lock-id <id>
 ```
 
 The hook accepts this exact simple command even from a different session when
@@ -107,14 +107,14 @@ For sessions touching multiple projects, track each path and lock id separately.
 List once or run the refreshing terminal dashboard:
 
 ```bash
-python <script> list
-python <script> watch
+python3 <script> list
+python3 <script> watch
 ```
 
 After independently verifying a lock is abandoned, the user or supervising agent may clear it:
 
 ```bash
-python <script> release <path> --force \
+python3 <script> release <path> --force \
   --expect-lock-id <the id you verified> \
   --reason "owner session exited; verified pid gone"
 ```
@@ -133,7 +133,7 @@ Every force-clear is appended to `audit.jsonl` in the per-user state directory b
 Liveness is **opt-in**, and `unknown` is the default for good reason. `acquire` fills `--owner-pid` from a recognized harness environment variable (Claude Code sets `CLAUDE_PID`) when the flag is omitted; pass it explicitly only to nominate a different durable process, and never the process running the command itself:
 
 ```bash
-python <script> acquire <path> --reason "..." --duration 30m --owner-pid $AGENT_SESSION_PID
+python3 <script> acquire <path> --reason "..." --duration 30m --owner-pid $AGENT_SESSION_PID
 ```
 
 The `acquire` command's own process exits the moment it writes the marker, so recording *it* would report `gone` for every healthy lock and invite force-clearing live work. Nominate the agent session or supervising process, or nominate nothing.

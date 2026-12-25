@@ -56,7 +56,7 @@ Most invocations need three things; ask only when not obvious:
 2. Run the analyzer:
 
    ```bash
-   python <skill-root>/scripts/analyze-month.py \
+   python3 <skill-root>/scripts/analyze-month.py \
        <root-1> [<root-2> ...] \
        --month <YYYY-MM>           # OR --start ... --end ...
        --label <name-1> [--label <name-2> ...]
@@ -85,7 +85,7 @@ Most invocations need three things; ask only when not obvious:
 3. Run the deeper summary:
 
    ```bash
-   python <skill-root>/scripts/summarize.py [--paid <usd>] [--command /wrap]
+   python3 <skill-root>/scripts/summarize.py [--paid <usd>] [--command /wrap]
    ```
 
    Pass `--paid` only if the user supplied an actually-paid amount. Use
@@ -114,7 +114,7 @@ Most invocations need three things; ask only when not obvious:
    per-turn trajectory:
 
    ```bash
-   python <skill-root>/scripts/plot-session.py <session-id-prefix> --open
+   python3 <skill-root>/scripts/plot-session.py <session-id-prefix> --open
    ```
 
    This produces an HTML chart (per-turn bars + cumulative line +
@@ -129,7 +129,7 @@ Most invocations need three things; ask only when not obvious:
    analyze-month.py so the CSV exists:
 
    ```bash
-   python <skill-root>/scripts/plot-trend.py \
+   python3 <skill-root>/scripts/plot-trend.py \
        (--month YYYY-MM | --start YYYY-MM-DD --end YYYY-MM-DD) \
        [--bucket {day,week,month}] [--inline-js] [--open]
    ```
@@ -143,7 +143,7 @@ Most invocations need three things; ask only when not obvious:
    render the period-over-period overlay:
 
    ```bash
-   python <skill-root>/scripts/plot-compare.py \
+   python3 <skill-root>/scripts/plot-compare.py \
        (--month YYYY-MM | --start YYYY-MM-DD --end YYYY-MM-DD | --last <Nh|Nd>) \
        [--bucket {day,week,month}] [--inline-js] [--open]
    ```
@@ -157,7 +157,7 @@ Most invocations need three things; ask only when not obvious:
    full per-day reconciliation:
 
    ```bash
-   python <skill-root>/scripts/stats_cache.py \
+   python3 <skill-root>/scripts/stats_cache.py \
        <root-1> [<root-2> ...] \
        (--month YYYY-MM | --start YYYY-MM-DD --end YYYY-MM-DD) \
        [--label <name-1> ...] [--threshold 0.90]
@@ -178,7 +178,7 @@ Most invocations need three things; ask only when not obvious:
    1h- or 5m-TTL, or why cache-write cost looks high:
 
    ```bash
-   python <skill-root>/scripts/cache_ttl.py <root-1> [<root-2> ...]
+   python3 <skill-root>/scripts/cache_ttl.py <root-1> [<root-2> ...]
    ```
 
    Reports the `ephemeral_5m` vs `ephemeral_1h` split of cache-write
@@ -191,7 +191,7 @@ Most invocations need three things; ask only when not obvious:
    summary.txt alongside via shell redirect:
 
    ```bash
-   python <skill-root>/scripts/summarize.py [--paid <usd>] \
+   python3 <skill-root>/scripts/summarize.py [--paid <usd>] \
        > ~/.agents/cost-estimator/reports/summary.txt
    ```
 
@@ -317,7 +317,7 @@ was never present in the billed aggregate.
 
 An installed copy ships `SKILL.md`, `REPORT_TEMPLATE.md` (the report
 template step 4 follows), `references/`, and `scripts/`. Every script the steps above
-reference is invoked directly as `python <skill-root>/scripts/<name>.py`.
+reference is invoked directly as `python3 <skill-root>/scripts/<name>.py`.
 
 `scripts/hours_walltime.py` answers "how many wall-clock hours was I active,
 with parallel sessions counted once?" (`--since`/`--until` window it); the

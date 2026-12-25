@@ -67,8 +67,9 @@ def test_missing_candidates_are_reported_without_failing_inventory(tmp_path):
     )
     assert result.returncode == 0
     assert result.stderr == ""
+    assert len(missing_candidates) == len(case_dirs) == len(cases)
     for missing, bin_dir, (shell_dir, output, status) in zip(
-        missing_candidates, case_dirs, cases, strict=True
+        missing_candidates, case_dirs, cases
     ):
         # Bash spells the fixture directory its own way (Git Bash on Windows
         # prints /c/... for C:\...), so expect the shell's spelling of the

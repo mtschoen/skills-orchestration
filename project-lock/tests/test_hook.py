@@ -223,7 +223,11 @@ def test_malformed_input_fails_open():
         text=True,
         timeout=30,
     )
-    assert result.returncode == 0
+    # Exit 1 is a non-blocking hook error whose stderr the harness shows to the user.
+    assert result.returncode == 1
+    lines = result.stderr.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("project-lock hook error (allowing, NOT checked): JSONDecodeError")
 
 
 def test_unknown_tool_allows():
@@ -509,3 +513,14 @@ def test_git_admin_denial_respects_warn_mode(nested_worktree_repo):
         {"PROJECT_LOCK_ENFORCE": "warn"},
     )
     assert result.returncode == 0
+
+
+@pytest.mark.parametrize(("platform", "name"), [("darwin", "python3"), ("win32", "python")])
+def test_acquire_recipe_names_an_interpreter_the_platform_has(
+    tmp_path, monkeypatch, platform, name
+):
+    hook = load_hook_module()
+    monkeypatch.setattr(hook, "nearest_worktree_root", lambda target: tmp_path)
+    monkeypatch.setattr(hook.sys, "platform", platform)
+
+    assert f'\n  {name} "' in hook.acquire_recipe(str(tmp_path / "file"), "session-a")
