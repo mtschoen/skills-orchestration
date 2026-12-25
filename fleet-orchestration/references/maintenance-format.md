@@ -14,7 +14,8 @@ Repo-local breadcrumb file recording the last run of recurring maintenance tasks
       "last_run": "<iso-8601 utc>",       // both kinds
       "interval_days": 30,                 // time-based only
       "status": "clean" | "failed",        // optional, informational
-      "last_error": "..."                  // optional, informational
+      "last_error": "...",                 // optional, informational
+      "runs": [{"timestamp": "<iso-8601 utc>"}]  // action log, newest 10
     }
   }
 }
@@ -23,12 +24,14 @@ Repo-local breadcrumb file recording the last run of recurring maintenance tasks
 ## Field rules
 
 - `version`: integer schema version. Currently `1`. Bump on breaking changes.
-- `kind`: required. Determines staleness logic.
+- `kind`: `per-commit` or `time-based`. Always write it. `maintenance record` fills `time-based` when absent. An entry without `kind` is judged from its newest `runs[].timestamp` with a 30-day default (`last_run` is ignored); with no valid run timestamp it is stale.
 - `last_run_commit`: full 40-char SHA, not abbreviated. Required for `per-commit`.
 - `last_run`: ISO 8601 UTC timestamp. Required for `time-based`, optional but recommended for `per-commit`.
-- `interval_days`: number. Required for `time-based`. Per-task, so different repos can have different cadences.
+- `interval_days`: number. Required for `time-based`. Per-task, so different repos can have different cadences. `maintenance record` fills 30 when absent and preserves an existing value; a `time-based` entry without it is stale.
 - `status`: not read by the staleness check, but written by runners for human inspection and future use.
 - `last_error`: optional short error string. Same caveat - informational only.
+- `runs`: appended by `maintenance record`, newest 10 kept. Each record also refreshes `last_run` from the summary's `timestamp` (record time if missing or invalid).
+- `preserve_worktrees`: optional top-level key (beside `tasks`); `true` opts the repo out of the checklist's stale-worktree findings.
 
 ## Staleness rules
 
@@ -37,6 +40,7 @@ Repo-local breadcrumb file recording the last run of recurring maintenance tasks
 | `per-commit` | `last_run_commit != git rev-parse HEAD` |
 | `time-based` | `now - last_run > interval_days` |
 | missing entry | always (first run) |
+| no `kind` | newest `runs[].timestamp` older than `interval_days` (default 30), or no valid run timestamp |
 | unknown `kind` | always (defensive) |
 
 **Critical rule for failures:** a task with `status: "failed"` at the same HEAD is **not** stale. Same commit → same failure. Wait for HEAD to move before retrying. This applies automatically because the staleness check only compares `last_run_commit`, regardless of `status`.
@@ -55,6 +59,7 @@ Reserved names - use these exactly so project-tracker and the orchestrator skill
 | `gone-branches` | time-based | Delete `[gone]` branches |
 | `dependency-freshness` | time-based | Check for outdated dependencies |
 | `memory-prune` | time-based | Prune stale auto-memory entries (orchestrator-side, not per-repo) |
+| `project-maintenance` | time-based | Run history written by `project-tracker maintenance record` |
 
 Add new names freely; just be consistent across the fleet.
 
@@ -95,10 +100,14 @@ In this example:
 
 ## project-tracker integration
 
-project-tracker reads these files via its maintenance scanner module and exposes two CLI queries:
+project-tracker reads and writes these files through these commands:
 
-- `project-tracker maintenance state <name> --json` -> parsed contents
-- `project-tracker find-stale-maintenance --task <task_name> --json` -> stale projects
+- `project-tracker maintenance state <name> --json` -> `{location_path: state}`
+- `project-tracker maintenance checklist <name> --json` -> mechanical checks plus state
+- `project-tracker maintenance record <name> --summary <json>` -> append a run
+- `project-tracker find-stale-maintenance --task <task_name> --json` -> rows of `name`, `location_path`, `stale_tasks`
+
+For a checkout behind its tracking ref (as last fetched), the three reading commands merge in the committed upstream record, newest per task.
 
 The Python helpers (importable from the maintenance scanner module):
 
@@ -107,4 +116,4 @@ The Python helpers (importable from the maintenance scanner module):
 - `is_task_stale(project_path, task_name, *, state=None, head=None, now=None) -> bool`
 - `list_stale_tasks(project_path, task_names=None) -> list[str]`
 
-**`.gitignore` handling in `write_maintenance_state`:** it appends a bare `.maintenance.json` ignore rule only when `.gitignore` contains neither that rule nor the explicit `!.maintenance.json` negation (project-tracker's `scanner/maintenance.py`, `_ensure_gitignored`). In a compliant repo an effective negation is already present (with no later bare `.maintenance.json` rule overriding it), so calling it persists the JSON (serialization and `version` default included) and leaves `.gitignore` byte-identical. Runners call it for the JSON write and leave an effective negation alone; if `.gitignore` lacks the negation or has a later conflicting bare `.maintenance.json` rule (e.g. from an older writer), add `!.maintenance.json` or remove the later bare rule before calling it, then `git add .maintenance.json .gitignore`. Both the Python helpers and CLI require project-tracker to be installed - it's optional (see SKILL.md). Without it, write the JSON entry directly per the schema above and ensure `.gitignore` has an effective `!.maintenance.json` negation (removing any later bare `.maintenance.json` rule); the staleness rules are unaffected either way, since they only depend on the file's contents.
+**`.gitignore` handling in `write_maintenance_state`:** it appends a bare `.maintenance.json` ignore rule only when `.gitignore` contains neither that rule nor the explicit `!.maintenance.json` negation (project-tracker's `scanner/maintenance.py`, `_ensure_gitignored`). In a compliant repo an effective negation is already present (with no later bare `.maintenance.json` rule overriding it), so calling it persists the JSON (serialization and `version` default included) and leaves `.gitignore` byte-identical. Runners call it for the JSON write and leave an effective negation alone; if `.gitignore` lacks the negation or has a later conflicting bare `.maintenance.json` rule (e.g. from an older writer), add `!.maintenance.json` or remove the later bare rule before calling it, then `git add .maintenance.json .gitignore`. Both the Python helpers and CLI require project-tracker to be installed - it's optional (see SKILL.md). Without it, write the JSON entry directly per the schema above and ensure `.gitignore` has an effective `!.maintenance.json` negation (removing any later bare `.maintenance.json` rule); the `.gitignore` handling does not change how staleness is judged.

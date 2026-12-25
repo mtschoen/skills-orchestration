@@ -350,6 +350,7 @@ Quick format reference (full schema in `references/maintenance-format.md`):
 
 - `per-commit` -> stale when `last_run_commit != git rev-parse HEAD`
 - `time-based` -> stale when `now - last_run > interval_days`
+- no `kind` (older `maintenance record` entries) -> stale when the newest `runs[].timestamp` is older than `interval_days` (default 30), or no run has a valid timestamp; `last_run` is ignored
 - A task with `status: "failed"` at the **same** HEAD is **not** stale - re-running a failed task at an unchanged commit will fail again. Wait for HEAD to move.
 
 **Runner contract:**
@@ -357,7 +358,7 @@ Quick format reference (full schema in `references/maintenance-format.md`):
 1. Read current state with `project-tracker maintenance state <name> --json` or directly from disk.
 2. Skip if `is_task_stale` returns False.
 3. Do the work.
-4. Write a new entry with `status` and either `last_run_commit` (per-commit) or `last_run` (time-based). Call `project_tracker.scanner.maintenance.write_maintenance_state` to persist the JSON; it leaves `.gitignore` untouched when the repo already carries an effective `!.maintenance.json` negation (the compliant state, with no later bare `.maintenance.json` rule overriding it), so no `.gitignore` correction is needed. Then `git add .maintenance.json`. If `.gitignore` lacks the negation or has a later conflicting bare `.maintenance.json` rule, add `!.maintenance.json` (or remove the later bare rule) before calling the helper so `.maintenance.json` is not ignored, and stage `.gitignore` too. Without project-tracker installed, skip the helper: write the JSON entry directly, ensure `.gitignore` has an effective `!.maintenance.json` negation (removing any later bare `.maintenance.json` rule), and `git add .maintenance.json` (plus `.gitignore` if edited).
+4. Write the entry with `kind` (`per-commit` or `time-based`), `status`, `last_run`, and either `last_run_commit` (per-commit) or `interval_days` (time-based). A time-based entry without `interval_days` is always stale. Call `project_tracker.scanner.maintenance.write_maintenance_state` to persist the JSON; it leaves `.gitignore` untouched when the repo already carries an effective `!.maintenance.json` negation (the compliant state, with no later bare `.maintenance.json` rule overriding it), so no `.gitignore` correction is needed. Then `git add .maintenance.json`. If `.gitignore` lacks the negation or has a later conflicting bare `.maintenance.json` rule, add `!.maintenance.json` (or remove the later bare rule) before calling the helper so `.maintenance.json` is not ignored, and stage `.gitignore` too. Without project-tracker installed, skip the helper: write the JSON entry directly, ensure `.gitignore` has an effective `!.maintenance.json` negation (removing any later bare `.maintenance.json` rule), and `git add .maintenance.json` (plus `.gitignore` if edited).
 5. Never delete entries - overwrite in place.
 
 ## Workflows
@@ -366,7 +367,8 @@ Quick format reference (full schema in `references/maintenance-format.md`):
 
 ```text
 1. project-tracker find-stale-maintenance --task push-latest --json
-   -> ["myrepo", "site"]                  # other repos clean, skipped
+   -> [{"name": "myrepo", "location_path": "...", "stale_tasks": ["push-latest"]},
+       {"name": "site", ...}]             # other repos clean, skipped
 2. For each stale project:
    - cd into repo
    - run the operation
@@ -374,7 +376,7 @@ Quick format reference (full schema in `references/maintenance-format.md`):
 3. Report: "pushed 1/2, site failed (no upstream)"
 ```
 
-Re-running 5 minutes later returns only `["site"]`. Cheap.
+Re-running 5 minutes later does not list `site` again until its HEAD moves: a failed per-commit task at an unchanged commit is not stale.
 
 ### Feature pass
 
