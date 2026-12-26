@@ -37,7 +37,7 @@ else
   install_dir="$HOME/.local/bin"
 fi
 mkdir -p "$install_dir"
-printf '#!/usr/bin/env bash\\necho "uv 0.13.12 (stub)"\\n' > "$install_dir/uv"
+printf '#!/usr/bin/env bash\\necho "uv 0.13.1 (stub)"\\n' > "$install_dir/uv"
 chmod +x "$install_dir/uv"
 """,
         encoding="utf-8",
@@ -75,4 +75,4 @@ chmod +x "$install_dir/uv"
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "uv 0.13.12 (stub)"
+    assert result.stdout.strip() == "uv 0.13.1 (stub)"

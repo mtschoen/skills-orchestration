@@ -7,7 +7,7 @@
 set -euo pipefail
 
 # The uv the fleet image carries; the installer script is versioned per release.
-uv_version=0.13.12
+uv_version=0.13.1
 : "${GITHUB_PATH:?}"
 
 # Reinstall on a version mismatch so a runner-preinstalled uv cannot silently
