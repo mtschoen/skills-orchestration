@@ -268,6 +268,17 @@ def evaluate(payload: dict) -> tuple[int, str]:
     return ALLOW, ""
 
 
+def report_unblocked(message: str) -> None:
+    # Stderr from a hook that exits 0 reaches only the debug log. No
+    # permissionDecision, so the harness's own permission flow still applies.
+    warning = f"project-lock warn mode: this call was not blocked.\n{message}"
+    output = {
+        "systemMessage": warning,
+        "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": warning},
+    }
+    print(json.dumps(output))
+
+
 def main() -> int:
     mode = enforcement_mode()
     if mode == "off":
@@ -279,10 +290,12 @@ def main() -> int:
         detail = " ".join(f"{type(error).__name__}: {error}".split())
         print(f"project-lock hook error (allowing, NOT checked): {detail}", file=sys.stderr)
         return HOOK_FAILED
+    if mode == "warn":
+        if message:
+            report_unblocked(message)
+        return ALLOW
     if message:
         print(message, file=sys.stderr)
-    if mode == "warn":
-        return ALLOW
     return decision
 
 

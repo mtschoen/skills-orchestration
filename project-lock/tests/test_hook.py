@@ -199,12 +199,28 @@ def test_nested_worktree_not_governed_by_parent_lock(nested_worktree_repo):
     assert result.returncode == 0
 
 
-def test_warn_mode_allows_with_message(nested_worktree_repo):
+def test_warn_mode_allows_and_reports_to_user_and_model(nested_worktree_repo):
     main = nested_worktree_repo["main"]
     core.acquire(main, reason="busy", duration=timedelta(minutes=5), session="session-b")
     result = run_hook(edit_payload(main / "README.md"), {"PROJECT_LOCK_ENFORCE": "warn"})
     assert result.returncode == 0
-    assert "busy" in result.stderr
+    output = json.loads(result.stdout)
+    warning = output["systemMessage"]
+    assert warning.startswith("project-lock warn mode: this call was not blocked.")
+    assert "busy" in warning
+    # No permissionDecision: warning must not change the normal permission flow.
+    assert output == {
+        "systemMessage": warning,
+        "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": warning},
+    }
+
+
+def test_warn_mode_is_silent_when_nothing_to_report(nested_worktree_repo):
+    main = nested_worktree_repo["main"]
+    core.acquire(main, reason="mine", duration=timedelta(minutes=5), session="session-a")
+    result = run_hook(edit_payload(main / "README.md"), {"PROJECT_LOCK_ENFORCE": "warn"})
+    assert result.returncode == 0
+    assert result.stdout == ""
 
 
 def test_off_mode_allows_silently(nested_worktree_repo):
