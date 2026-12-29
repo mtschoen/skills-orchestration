@@ -7,43 +7,23 @@ description: "Use when dispatching across many local repos, planning fleet work 
 
 ## When to use
 
-Use when dispatching subagents across multiple LOCAL PROJECT REPOSITORIES - feature implementation, maintenance sweeps, or fleet-wide investigation across the user's project directory. Triggers: 'spawn agents to fix X across all my projects', 'run a maintenance pass', 'work on tasks from several repos at once', reserving or releasing a slot in a persistent warm worktree pool on a project whose first build is expensive (a large node_modules, a Rust target/, a populated ccache, a game engine's asset database), use of project-tracker CLI commands such as `list`, `find-dirty`, and `find-stale-maintenance` to plan multi-repo work, or the owner asking for a wide, go-wide or single-orchestrator session that runs every goal at once (see "Wide orchestrator sessions" below). Extends superpowers:dispatching-parallel-agents with cross-repo governance. Fleet-wide enumeration requires project-tracker installed; without it, the user names the target repositories explicitly. Requires the superpowers plugin (dispatching-parallel-agents).
+Use when dispatching subagents across multiple LOCAL PROJECT REPOSITORIES - feature implementation, maintenance sweeps, or fleet-wide investigation across the user's project directory. Triggers: 'spawn agents to fix X across all my projects', 'run a maintenance pass', 'work on tasks from several repos at once', reserving or releasing a slot in a persistent warm worktree pool on a project whose first build is expensive (a large node_modules, a Rust target/, a populated ccache, a game engine's asset database), use of project-tracker CLI commands such as `list`, `find-dirty`, and `find-stale-maintenance` to plan multi-repo work, or the owner asking for a wide, go-wide or single-orchestrator session that runs every goal at once (see "Wide orchestrator sessions" below).
 
 ## Relationship to `superpowers:dispatching-parallel-agents`
 
-**Builds on** `superpowers:dispatching-parallel-agents`. That skill covers the universal mechanics: when to dispatch (independent domains), agent prompt structure, common mistakes, verification. **Read it first; this skill assumes you know it.**
-
-This skill adds the layer that's specific to working **across multiple repositories owned by the same user** - where the parent skill's "one codebase" assumption breaks down and new failure modes appear:
-
-| Concern | Parent skill | This skill |
-|---|---|---|
-| When to parallelize | yes | inherits |
-| Agent prompt structure | yes | inherits, adds repo-specific must-includes |
-| One codebase, multiple bugs | yes | - |
-| Multiple repos, one task each | - | yes |
-| Pre-dispatch task selection / triage | - | yes |
-| User pre-approval shortlist | - | yes |
-| Result triage (orchestrator answers questions) | - | yes |
-| Maintenance vs feature dual mode | - | yes |
-| Maintenance breadcrumbs (`.maintenance.json`) | - | yes |
-| Cross-repo permission inheritance | - | yes |
-| Worktree isolation is intra-repo only | - | yes |
+This skill **builds on** `superpowers:dispatching-parallel-agents` (when to dispatch, prompt structure, common mistakes, verification). **Read it first; this skill assumes you know it.** It adds what breaks when one user's work spans **multiple repositories**: task selection and triage, user pre-approval, result triage, maintenance vs feature modes, `.maintenance.json` breadcrumbs, cross-repo permissions, and intra-repo-only worktree isolation.
 
 If you're fixing 3 unrelated test failures in **one** project, use the parent skill alone. If you're picking tasks from PLAN.md files across **N** projects, use both.
 
 ## Requirements
 
-This skill has a hard dependency on the superpowers plugin's [`superpowers:dispatching-parallel-agents`](https://github.com/mtschoen/superpowers) skill - see "Relationship" above. Install superpowers before using this skill; there is no standalone fallback.
-
-Fleet-*wide* enumeration additionally requires the [project-tracker](https://github.com/mtschoen/schoen-lab) CLI. Something has to know which repositories are yours, and that is the only thing on the machine that does. Without it, the user names the target repositories and you work from that list. Everything else in this skill - dispatch discipline, triage, base-commit correctness, worktree isolation - carries no such dependency and works anywhere.
-
-These skills are designed against the superpowers fork at <https://github.com/mtschoen/superpowers>, which changes upstream's rules around parallel subagent dispatch and plan/spec file handling. Notably, official superpowers 6.2.0 forbids dispatching implementation subagents in parallel; the fork's subagent-driven-development adds Parallel Dispatch (Worktree Isolation). Skills that describe parallel SDD assume the fork.
+- Hard dependency on the superpowers plugin's [`superpowers:dispatching-parallel-agents`](https://github.com/mtschoen/superpowers); install it first. There is no standalone fallback.
+- Fleet-*wide* enumeration also requires the [project-tracker](https://github.com/mtschoen/schoen-lab) CLI, the only thing that knows which repositories are yours. Without it, the user names the target repositories and you work from that list. Everything else here works anywhere.
+- These skills assume the superpowers fork at <https://github.com/mtschoen/superpowers>: official superpowers 6.2.0 forbids dispatching implementation subagents in parallel; the fork's subagent-driven-development adds Parallel Dispatch (Worktree Isolation).
 
 ## Overview
 
-You are the orchestrator. The parent skill tells you how to brief and dispatch agents. This skill tells you how to **select** which work goes to which agent across the fleet, **gate** the user before dispatching, and **triage** results before they reach the user.
-
-The single biggest fleet-orchestration failure mode is dispatching a vague task and then forwarding the agent's open questions to the user verbatim. **You** are responsible for answering open questions - by reading more code, by checking git history, by understanding the data model - before bothering the user. The parent skill's "review and integrate" step is necessary but not sufficient: across repos, you also need to *answer*, not just *summarize*.
+You are the orchestrator. Beyond the parent skill's briefing and dispatch, you **select** which work goes to which agent, **gate** the user before dispatching, and **triage** results before they reach the user. The biggest failure mode is dispatching a vague task and forwarding the agent's open questions to the user verbatim: answering them is **your** job (see "Result triage").
 
 ## Two modes: never mix them
 
@@ -61,28 +41,28 @@ The single biggest fleet-orchestration failure mode is dispatching a vague task 
 - Fix a reported bug
 - Refactor a module
 
-A feature pass needs the triage gate and user pre-approval below. A maintenance pass needs neither - definitionally bounded tasks just run, breadcrumbs prevent re-runs. **A maintenance task that suddenly needs a product call is a leaky abstraction**: stop, demote it to a feature task, and run it through the feature gate.
+A feature pass needs the triage gate and user pre-approval below. A maintenance pass needs neither: bounded tasks just run, and breadcrumbs prevent re-runs. **A maintenance task that suddenly needs a product call is a leaky abstraction**: stop, demote it to a feature task, and run it through the feature gate.
 
 ## Wide orchestrator sessions (only when the owner asks)
 
-When the owner asks for a wide, go-wide or single-orchestrator session, one session runs every goal so he gets one stream of questions. Such a session narrows by itself: inherited handoff steps, his live thread and unmeasured scope all pull it toward one goal. **REQUIRED:** read `references/wide-session.md` at session start and keep its coverage table all session. Without that request, stay focused on the task at hand.
+When the owner asks for a wide, go-wide or single-orchestrator session, one session runs every goal so he gets one stream of questions. It narrows by itself: inherited handoff steps, his live thread and unmeasured scope all pull toward one goal. **REQUIRED:** read `references/wide-session.md` at session start and keep its coverage table all session. Without that request, stay focused on the task at hand.
 
 ## Pre-dispatch triage (feature mode)
 
-For each candidate task, before spawning anything, answer four questions:
+Before spawning anything, answer four questions per candidate task:
 
 1. **Is the scope crisp?** Does the PLAN bullet name a specific file/feature, or is it an aspiration ("improve UX")?
-2. **Are there hidden coupling questions?** Spend 2-3 minutes reading the surrounding code. If a single field/function turns out to be load-bearing across many files, the task is not bounded. (Real example: a "filename" column that turns out to be a lookup key in five other modules - looks like a label, isn't.)
+2. **Are there hidden coupling questions?** Spend 2-3 minutes reading the surrounding code. If one field or function is load-bearing across many files (a "filename" column that is a lookup key in five other modules), the task is not bounded.
 3. **Would a human need to make a product call mid-implementation?** "Should rename touch disk?" "Which interpretation of this note?" If yes, no agent should be touching it.
 4. **Is the test surface trustworthy?** Tests-pass != correct-behavior when the task is about semantics rather than mechanics.
 
 ### Decision
 
 - **Green** (all four pass) -> eligible for dispatch.
-- **Yellow** (one concern) -> eligible, but the agent's brief must include "stop and report if you hit X."
-- **Red** (two+ concerns, or product call required) -> **drop from the dispatch list**. Produce a handoff prompt for the user (see below).
+- **Yellow** (one concern) -> eligible, but the brief must include "stop and report if you hit X."
+- **Red** (two+ concerns, or product call required) -> **drop from the dispatch list** and give the user a handoff prompt (below).
 
-Triage runs **before** the user pre-approval step - the user shouldn't have to evaluate red tasks at all.
+Triage runs **before** the user pre-approval step, so the user never evaluates red tasks.
 
 ### Red flag handoff format
 
@@ -102,13 +82,9 @@ Then paste:
 > Ask the user before writing code.
 ```
 
-This gets the work done with proper context, without burning your orchestrator turn on something it can't safely do.
-
 ## User pre-approval (feature pass only)
 
-After triage, **before dispatching**, present the shortlist to the user and wait for approval. Triage filters tasks the orchestrator *knows* are bad; user approval catches tasks the orchestrator *doesn't know* are bad - usually because the user has context (recent decisions, in-flight refactors, "that area is weedy") that isn't in the codebase or git history.
-
-Format the shortlist as a compact table:
+After triage and **before dispatching**, present the shortlist and wait for approval. The user catches bad tasks you *can't* see: recent decisions, in-flight refactors, "that area is weedy".
 
 ```text
 About to dispatch N agents in parallel. Approve?
@@ -129,11 +105,9 @@ Reply: "go", "skip N", "all but N", or ask about any task.
 Required elements:
 
 - **PLAN.md line numbers** so the user can jump to source.
-- **Risk color** (green/yellow - reds are already filtered out) so attention goes to the right rows.
-- **One-line "what worried me"** for every yellow.
+- **Risk color** (green/yellow; reds are already filtered out).
+- **One-line "what worried me"** for every yellow. If you can't articulate it, you haven't read enough code to dispatch responsibly: read more.
 - **Shorthand response format** so approval is a 2-second decision.
-
-The act of writing the yellow note is itself a forcing function - if you can't articulate what worried you, you probably haven't read enough code to dispatch responsibly. Go read more.
 
 ### When to skip the prompt
 
@@ -144,64 +118,60 @@ Feature passes always prompt, even when everything looks green.
 
 ## Briefing additions for fleet work
 
-The parent skill's prompt structure applies. On top of it, every fleet brief must include:
+On top of the parent skill's prompt structure, every fleet brief must include:
 
-- **Sync before starting**: agent must run `git pull --ff-only` and `git push` (if upstream exists and local is ahead) **before touching code**. Stops divergence between fleet sweeps and prevents work on a stale tree. If pull is non-fast-forward or push is rejected, STOP and report - do not force, rebase, or merge without orchestrator instruction.
-- **Absolute repo path** (`C:\Users\user\<project>`) - agents inherit cwd from the orchestrator, not from the task.
+- **Sync before starting**: agent runs `git pull --ff-only` and `git push` (if upstream exists and local is ahead) **before touching code**. If pull is non-fast-forward or push is rejected, STOP and report; do not force, rebase, or merge without orchestrator instruction.
+- **Absolute repo path** (`C:\Users\user\<project>`): agents inherit the orchestrator's cwd, not the task's.
 - **One-sentence project description**, or "read AGENTS.md in this directory before starting."
-- **Verbatim PLAN.md line + line number** they're implementing.
-- **Specific file paths you've already identified** as relevant (the triage reading was not wasted - pass it to the agent).
-- **Pre-answered ambiguity** - if triage flagged a yellow concern, the brief must say what to do if the agent hits it. Don't make the agent re-derive your judgment.
+- **Verbatim PLAN.md line + line number** being implemented.
+- **Specific file paths you've already identified** during triage.
+- **Pre-answered ambiguity**: for each yellow concern, say what to do if the agent hits it.
 - **Permission boundary**: "if Edit/Write is denied for files under `<repo path>`, STOP immediately and report it as a permission issue. Do not work around."
-- **Hard prohibitions**: "Do NOT commit. Do NOT push. Leave changes in the working tree." No-commit is the fleet default: the orchestrator commits after review. If you instead brief implementers to commit to isolated branches (the review-in-parallel-pipelines pattern), say so explicitly in the brief - either way, nothing merges or pushes without orchestrator review.
-- **Boundary checklist (feature lanes)**: the brief names the cases the new code must handle or explicitly reject: invalid input, I/O failure, cancellation, disposal of what it owns, and options that contradict each other. The report says where each is handled or tested.
-- **Existing operation first**: before adding a helper, parser, reader or formatter, the lane greps for the existing operation and the report names why a second path is necessary (or that it reused the first).
-- **Concise reporting format**: files changed (with one-line summary each), test results, anything needing human review.
-- **Close-out findings section**: the final report must include a distinct "non-obvious durable findings" section - environment gotchas, stale refs, wrong assumptions found in docs/specs, anything the next agent would waste an hour rediscovering. "None" is a valid entry. Subagents do NOT write memory files (parallel writers race, duplicate, and lack curation context); the **orchestrator** curates worthwhile findings into memory after result triage. Without this line in the brief, discoveries die in the transcript - subagent sessions have no /wrap step.
-
-A great fleet brief includes the answer to the ambiguity you'd otherwise have had to chase down later.
+- **Hard prohibitions**: "Do NOT commit. Do NOT push. Leave changes in the working tree." No-commit is the fleet default; the orchestrator commits after review. If implementers should instead commit to isolated branches (the review-in-parallel-pipelines pattern), say so explicitly. Either way, nothing merges or pushes without orchestrator review.
+- **Boundary checklist (feature lanes)**: name the cases the new code must handle or explicitly reject: invalid input, I/O failure, cancellation, disposal of what it owns, and options that contradict each other. The report says where each is handled or tested.
+- **Existing operation first**: before adding a helper, parser, reader or formatter, the lane greps for the existing operation, and the report names why a second path is necessary (or that it reused the first).
+- **Concise report**: files changed (one-line summary each), test results, anything needing human review.
+- **Close-out findings section**: a distinct "non-obvious durable findings" section (environment gotchas, stale refs, wrong assumptions in docs/specs, anything the next agent would waste an hour rediscovering); "None" is valid. Subagents do NOT write memory files (parallel writers race, duplicate, and lack curation context); the **orchestrator** curates worthwhile findings into memory after result triage. Without this line, discoveries die in the transcript: subagent sessions have no /wrap step.
 
 ## Model routing
 
-- **Orchestrator seat is the premium-tier model** - reserve it for judgment: triage, writing briefs, synthesizing results, and any delicate or irreversible step (live-system changes, destructive git, cross-repo merges).
-- **Worker lanes default to the mid-tier model** - not just for search and mechanical work. A well-specified feature implementation, a multi-file refactor, or a test-writing lane all belong on the mid tier when the brief is concrete; premium tier is not the default just because the task is "real work."
-- **Tiers are cross-provider.** "Premium" and "mid" are capability tiers, not vendor names - each harness maps a tier to its own concrete model (Opus-class and Sonnet-class equivalents exist at every major provider, including local models). Keep briefs and routing decisions in tier terms; the tier-to-model table and any provider-pool economics (e.g. a provider whose tokens are effectively unmetered for you is the right home for sustained-volume lanes) belong in the harness's rules/memory layer, not in the brief.
-- **Never let a lane inherit the orchestrator's model by omission** - pass an explicit model on every dispatch call. Omission silently burns the scarcer/pricier tier on work the mid tier handles fine.
-- **Delegate inline grunt work instead of doing it in the orchestrator seat.** Log forensics, fan-out searches, report/XML crunching, and mechanical multi-file edits are worker-lane tasks even mid-triage or mid-result-review - "it's quick, I'll just do it here" is the failure mode, not a shortcut.
-- **Escalate a single lane to premium only when triage calls for it** - ambiguous architecture, a product call embedded in the task, or a delicate live-system/git step that can't be pre-answered in the brief (see Pre-dispatch triage above). Escalate the lane, not the fleet.
+- **The orchestrator seat is the premium-tier model**: reserve it for judgment (triage, briefs, synthesis, and any delicate or irreversible step such as live-system changes, destructive git, cross-repo merges).
+- **Worker lanes default to the mid-tier model**, not just for search and mechanical work: a well-specified feature, a multi-file refactor or a test-writing lane belongs there when the brief is concrete.
+- **Tiers are cross-provider.** Each harness maps a tier to its own concrete model (including local models). Keep briefs and routing in tier terms; the tier-to-model table and provider-pool economics (e.g. an effectively unmetered provider is the right home for sustained-volume lanes) belong in the harness's rules/memory layer, not the brief.
+- **Pass an explicit model on every dispatch call.** Omission inherits the orchestrator's model and silently burns the pricier tier.
+- **Delegate inline grunt work.** Log forensics, fan-out searches, report/XML crunching and mechanical multi-file edits are worker-lane tasks even mid-triage or mid-review; "it's quick, I'll just do it here" is the failure mode.
+- **Escalate a single lane to premium only when triage calls for it**: ambiguous architecture, an embedded product call, or a delicate live-system/git step that can't be pre-answered in the brief. Escalate the lane, not the fleet.
 
 ## Long-running external processes (batch test suites, builds)
 
-Any brief that includes a run longer than one tool call (Unity batch suites, full builds - often 10-40 min on slow hardware) must spell out the wait pattern, or the agent will strand itself:
+A brief that includes a run longer than one tool call (Unity batch suites, full builds: often 10-40 min) must spell out the wait pattern, or the agent will strand itself:
 
-- **The failure mode**: the agent detaches the process (correct - a foreground call would time out), then STOPS its turn "waiting for the notification." A raw detached OS process is not harness-tracked, so nothing ever re-invokes the agent; its stop surfaces to the orchestrator as `completed` with a non-result ("Still running... pausing"). This is the top-level reflex (the main session genuinely gets task-notifications) pattern-matched one level down, where it's wrong.
+- **The failure mode**: the agent detaches the process (a foreground call would time out), then STOPS its turn "waiting for the notification." A raw detached OS process is not harness-tracked, so nothing re-invokes the agent, and its stop surfaces to the orchestrator as `completed` with a non-result ("Still running... pausing").
 - **Brief the fix verbatim**: "wrap launch + wait + result-parse in ONE tracked background Bash (`run_in_background`) that exits only when the run is done - wait on the pid or until the results file exists, and put a hard timeout on the run itself (e.g. `timeout 3600 <cmd>`) so a hang can't strand you. Its exit re-invokes you exactly once. Never detach a process and stop your turn to 'wait'." Chained sub-cap foreground polls are an acceptable fallback.
-- **Route the artifacts, not just the process.** Send every log and result file to a gitignored directory inside the lane's own worktree, with a timestamp in the filename. Default tool log paths and fixed filenames put parallel lanes in each other's way, clobber the previous run you still need to compare against, and leave stray files that dirty the repo's `git status` for whoever reviews the diff.
-- **Orchestrator backstop**: when a lane still stops with "waiting...", don't trust `completed` status - read the result text. Verify the process state yourself (pgrep, lockfile, log mtime) and arm your own watcher (`while kill -0 <pid>; do sleep 30; done` in a tracked background Bash) so you get re-invoked to nudge or intervene. A log that hasn't grown in an hour with the process still alive is a HUNG run: read the log tail for the culprit (often an async op nothing pumps in batch mode), kill it, clear any shared lock, and send the diagnosis back to the agent - don't wait it out.
+- **Route the artifacts too.** Every log and result file goes to a gitignored directory inside the lane's own worktree, with a timestamp in the filename. Default log paths and fixed filenames make parallel lanes collide, clobber the previous run you still need to compare against, and dirty `git status` for the reviewer.
+- **Orchestrator backstop**: when a lane stops with "waiting...", don't trust `completed` status; read the result text. Verify the process state yourself (pgrep, lockfile, log mtime) and arm your own watcher (`while kill -0 <pid>; do sleep 30; done` in a tracked background Bash) so you get re-invoked. A log that hasn't grown in an hour with the process alive is a HUNG run: read the log tail for the culprit (often an async op nothing pumps in batch mode), kill it, clear any shared lock, and send the diagnosis back to the agent.
 
-**Symptom you missed this**: repeated completion notifications from the same agent whose "result" is a status update, each needing a manual nudge; or a shared test-pool lock held for hours by a run whose log went quiet.
+**Symptom you missed this**: repeated completion notifications from one agent whose "result" is a status update, each needing a manual nudge; or a shared test-pool lock held for hours by a run whose log went quiet.
 
 ## Verification in lanes (measured 2026-09-15)
 
-Seven repair/salvage lanes made 347 pytest, preflight and aislop calls, every one in the foreground, none in the background; one lane ran the identical 3-minute suite five times in a row only to `grep` a different slice of its output; another ran the whole-package suite 16 times chasing a coverage floor one gap at a time. About half of each lane's wall clock was spent blocked on checks it could have overlapped, and half the checks were re-reads. Every brief that includes tests or gates must therefore say:
+Why: seven lanes ran every one of 347 test and lint calls in the foreground, many of them re-runs just to read other output, and spent about half their wall clock blocked. Every brief that includes tests or gates must say:
 
-- **Background anything over ~30 s against an unchanged snapshot.** `run_in_background` with the output teed to a timestamped file in the lane's scratch dir. While it runs, the lane may read docs, inspect previous logs, or plan next steps, but must NOT edit tested source files or configuration during verification - mutating files mid-run invalidates results and creates mixed-state diagnostics. Never re-run a suite to see more of its output; read the teed file.
-- **Iterate on targeted tests, verify whole once.** While fixing: the failing files or `-k` selections (`-n auto` where the package's config allows it). At the end: ONE whole-suite run with coverage and ONE aislop pass against the final, unchanged source snapshot. Cap fix-and-rerun at three rounds, then report (or commit to an isolated branch if briefed) with remaining failures listed under "Known gaps" in the final report; the orchestrator reviews the result before any commit, push, or PR, and the orchestrator or the crew's iterate takes it from there.
-- **Let CI run the repo-wide pass when configured.** When the target repository has an equivalent CI workflow or preflight runner configured on push, `--changed-from` / `--all` preflights cost 10 to 25 minutes and CI executes them on push anyway; a lane runs one only when the brief says the change touches `ci/` or `tools/` and the orchestrator wants the answer before push. If the target repo lacks equivalent CI push checks (e.g. local-only repos or arbitrary fleet projects without CI), the brief must require local repo-wide verification before the orchestrator integrates.
-- **Split implementer and verifier for big repairs.** The implementer reports (or commits to its isolated branch if briefed) once its targeted tests pass; the orchestrator reviews the diff and dispatches a separate mid-tier verifier lane to run the whole suite, aislop, and gates in one pass in its own worktree on that base. The implementer never blocks on a full run, and the verifier's single pass replaces repeated runs. Nothing merges or pushes without orchestrator review.
-- **Coverage floors are not the lane's job to close blind.** A salvage or repair lane stops at 99% with the uncovered lines listed in its report (for the orchestrator to include under "Known gaps" in the PR body after review) rather than spending an hour writing tests for branches it did not write; closing the gap is a bounded follow-up lane or the crew's iterate.
+- **Background anything over ~30 s against an unchanged snapshot**: `run_in_background`, output teed to a timestamped file in the lane's scratch dir. Meanwhile the lane may read docs, inspect logs or plan, but must NOT edit tested source files or configuration (that invalidates results and creates mixed-state diagnostics). Never re-run a suite to see more of its output; read the teed file.
+- **Iterate on targeted tests, verify whole once.** While fixing: the failing files or `-k` selections (`-n auto` where the package's config allows). At the end: ONE whole-suite run with coverage and ONE aislop pass against the final, unchanged snapshot. Cap fix-and-rerun at three rounds, then report (or commit to an isolated branch if briefed) with remaining failures listed under "Known gaps"; the orchestrator reviews before any commit, push, or PR, and the orchestrator or the crew's iterate takes it from there.
+- **Let CI run the repo-wide pass when configured.** When the target repository runs an equivalent CI workflow or preflight runner on push, a lane runs the 10 to 25 minute `--changed-from` / `--all` preflight only when the brief says the change touches `ci/` or `tools/` and the orchestrator wants the answer before push. Without equivalent CI push checks (local-only or arbitrary fleet projects), the brief must require local repo-wide verification before the orchestrator integrates.
+- **Split implementer and verifier for big repairs.** The implementer reports (or commits to its isolated branch if briefed) once targeted tests pass; the orchestrator reviews the diff and dispatches a separate mid-tier verifier lane to run the whole suite, aislop and gates in one pass in its own worktree on that base. The implementer never blocks on a full run. Nothing merges or pushes without orchestrator review.
+- **Coverage floors are not the lane's job to close blind.** A salvage or repair lane stops at 99% with the uncovered lines listed in its report (the orchestrator puts them under "Known gaps" in the PR body after review); closing the gap is a bounded follow-up lane or the crew's iterate.
 
-**Symptom you missed this**: a lane report whose tool count is in the hundreds with the same suite command repeated back to back, or a lane that has been "verifying" for an hour with no progress or report.
+**Symptom you missed this**: a lane report with a tool count in the hundreds and the same suite command back to back, or a lane "verifying" for an hour with no progress or report.
 
 ## Pre-flight: check target repos for parallel sessions
 
-Start with a fleet-wide pass, then verify per repo before dispatching.
+**Fleet-wide first**: `project-tracker list --json` enumerates targetable repos; `project-tracker find-dirty --json` shows which already have uncommitted changes. Without project-tracker, ask the user which repositories to target. Do not substitute a recursive filesystem scan: an unbounded walk is a hazard, and it still wouldn't say which checkouts the user counts as the fleet. Either way, compute dirtiness per repo with `git -C <repo> status --porcelain`.
 
-**Fleet-wide**: run `project-tracker list --json` to enumerate the repos you can target and `project-tracker find-dirty --json` to see which already have uncommitted changes before you touch anything. Without project-tracker installed, ask the user which repositories to target and work from the list they give you, per Requirements above. Do not substitute a recursive filesystem scan: an unbounded walk is a hazard in its own right, and finding every checkout on the disk still would not tell you which ones the user counts as part of the fleet. Either way, compute dirtiness with `git -C <repo> status --porcelain` per repo.
+**Per target repo**, before dispatching into it: if the `project-lock` skill is installed, it is the authoritative check. Run its `check <repo>` command (its SKILL.md documents the script location and invocation) and follow its check/acquire/advice protocol (wait, use a worktree, or proceed).
 
-**Per target repo**, before dispatching into it: if the `project-lock` skill is installed, it is the authoritative check - run project-lock's `check <repo>` command (its SKILL.md documents the script location and exact invocation) and follow its check/acquire/advice protocol (wait, use a worktree, or proceed, per its own recommendation). It replaces guesswork with an actual advisory lock another agent would have taken.
-
-When `project-lock` isn't installed, fall back to these ad hoc heuristics - run these three commands and read the output:
+Without `project-lock`, run these and read the output:
 
 ```text
 git -C <repo> status
@@ -209,39 +179,37 @@ git -C <repo> worktree list
 git -C <repo> stash list
 ```
 
-Signs an active parallel session is using this repo: uncommitted changes you didn't make, worktrees under `.worktrees/` (or any other non-main worktree), or named stashes from another session.
+Signs of an active parallel session: uncommitted changes you didn't make, worktrees under `.worktrees/` (or any other non-main worktree), or named stashes from another session.
 
-Either way, if a conflict is detected, **pre-bake an isolated worktree from HEAD** for your agent before dispatching:
+Either way, on a conflict **pre-bake an isolated worktree from HEAD** before dispatching:
 
 ```text
 git -C <repo> worktree add <repo>/.worktrees/orchestrator-<task> -b agent/<task> HEAD
 ```
 
-Then pass that worktree path to the agent in the brief - and tell the agent to `cd` into it and, if `project-lock` is installed, acquire the lock **in that worktree** (locks are per-worktree-root, so a pre-baked worktree needs its own lock, separate from the main checkout's) before writing. Do NOT dispatch into the main worktree of a repo where another session is active. Even if your agent works on a different branch, the working tree itself is shared on disk; their uncommitted changes and yours collide on the same files.
+Pass that path in the brief, and tell the agent to `cd` into it and, if `project-lock` is installed, acquire the lock **in that worktree** (locks are per-worktree-root) before writing. Do NOT dispatch into the main worktree of a repo where another session is active: even on a different branch, the working tree is shared on disk and uncommitted changes collide.
 
 Pre-baking is cheap (~100ms per repo). When in doubt, do it. Cleanup after merging: `git -C <repo> worktree remove <path>` and `git -C <repo> branch -d agent/<task>` (or `-D` if discarded).
 
-**Symptom you missed this check**: your agent reports an Edit denial on a file that was modified by another agent in a different worktree, OR your post-dispatch `git status` in the target repo shows a mix of files you don't recognize alongside your agent's edits.
+**Symptom you missed this check**: your agent reports an Edit denial on a file another agent modified in a different worktree, OR post-dispatch `git status` shows files you don't recognize alongside your agent's edits.
 
 ## Worktree hygiene + base verification (any worktree fan-out, intra- or cross-repo)
 
-`isolation: "worktree"` does NOT branch from your checked-out HEAD. Verified empirically 2026-07-01 (the created branch's reflog reads `branch: Created from origin/main`): auto-created worktrees branch from **origin/main** - the remote-tracking default branch, which may be stale and never contains unmerged feature-branch work. In the incident that surfaced this, five agents dispatched from a feature-branch checkout all received a pre-feature-branch base; one attempted to "self-correct" with an unauthorized merge.
+`isolation: "worktree"` does NOT branch from your checked-out HEAD (verified 2026-07-01): auto-created worktrees branch from **origin/main**, the remote-tracking default branch, which may be stale and never contains unmerged feature-branch work.
 
 Before ANY worktree fan-out:
 
-1. **Hygiene pass.** `git worktree list` + `git worktree prune`. Leftover `agent-*` / task worktrees from dead sessions get removed (check `git -C <wt> status` for uncommitted work first). `git fetch` so remote-tracking refs - including the base auto-isolation will use - are current.
-2. **Choose the base explicitly.** If the work builds on anything other than fresh origin/main (a feature branch, unpushed commits, a pinned SHA), do NOT rely on `isolation: "worktree"`. Pre-bake: `git worktree add .worktrees/<task> -b <branch> <sha>` (adjust the path for your harness's convention), then dispatch WITHOUT the isolation option and pass the worktree path in the brief.
+1. **Hygiene pass.** `git worktree list` + `git worktree prune`. Remove leftover `agent-*` / task worktrees from dead sessions (check `git -C <wt> status` for uncommitted work first). `git fetch` so remote-tracking refs, including auto-isolation's base, are current.
+2. **Choose the base explicitly.** If the work builds on anything other than fresh origin/main (feature branch, unpushed commits, pinned SHA), do NOT rely on `isolation: "worktree"`. Pre-bake: `git worktree add .worktrees/<task> -b <branch> <sha>` (adjust the path to your harness's convention), then dispatch WITHOUT the isolation option and pass the worktree path in the brief.
 3. **Verify base after creation, before work starts.** Every worktree, auto or pre-baked: `git rev-parse HEAD` must equal the intended base SHA. For auto-created worktrees you can't inspect pre-dispatch, put it in the brief verbatim: "FIRST ACTION: confirm `git rev-parse HEAD` prints `<full sha>`; on mismatch STOP and report. Do not merge, rebase, or reset to self-correct."
 
-**Symptom you missed this check**: agents report that files or functions named in the brief "don't exist in this checkout", or a returned diff re-implements work that already exists on the real base.
+**Symptom you missed this check**: agents report that files or functions named in the brief "don't exist in this checkout", or a returned diff re-implements work already on the real base.
 
 ## Persistent warm worktree pools (projects with costly first-build state)
 
-The section above is about getting an *ephemeral*, per-dispatch worktree onto the right base. This one covers the projects where an ephemeral worktree is the wrong tool at all.
+Some projects carry per-checkout build state that costs 5-30 minutes to populate from cold (`node_modules`, a Rust `target/`, ccache or Gradle cache, a game engine's imported-asset database). A fresh worktree per agent pays that once per agent, dwarfing any parallelism gain, so on those projects do **not** use `isolation: "worktree"`.
 
-Some projects carry per-checkout build state that costs 5-30 minutes to populate from cold: an installed `node_modules`, a Rust `target/`, a populated ccache or Gradle cache, a game engine's imported-asset database. A fresh worktree per agent pays that cost once per agent, and it dwarfs any wall-clock saving from running the lanes in parallel. On those projects, do **not** use `isolation: "worktree"`.
-
-Instead, pre-provision a small pool of long-lived worktrees, each keeping its own warm build state, and have each agent check out the branch it needs inside an assigned slot:
+Instead, pre-provision a small pool of long-lived worktrees, each keeping its own warm state, and have each agent check out its branch in an assigned slot:
 
 ```text
 <repo>/
@@ -250,24 +218,22 @@ Instead, pre-provision a small pool of long-lived worktrees, each keeping its ow
 +-- .worktrees/pool2/    <- pool slot, warm
 ```
 
-Each slot is created once with `git worktree add`, built once to populate its cache, and then reused across sessions. An agent runs `git fetch` and checks out its branch in the slot, and the incremental build touches only what actually changed.
+Create each slot once with `git worktree add`, build it once, reuse it across sessions. The agent runs `git fetch` and checks out its branch there, and the incremental build touches only what changed.
 
 **Rules for the pool:**
 
-- **One agent per slot at a time.** Many toolchains take an exclusive per-checkout lock (a game engine's asset database, a build daemon's lockfile) and fail hard on a second concurrent process against the same directory. Even where they do not, two lanes sharing one working tree collide on the same files.
-- **Reset and clean the slot before checking out a new branch** (`git reset --hard && git clean -fd`), so leftover state from a previous session cannot leak into the lane's diff. Do not add `-x`: it deletes the ignored build cache the pool exists to preserve.
-- **Do not delete the slots between sessions.** Keeping the cache warm is the whole point.
-- **Base verification still applies.** The prep checkout below is what sets the lane's base, so verify it exactly as the section above requires: `git rev-parse HEAD` in the slot must equal the intended base SHA before any work starts.
-- **Only plans that branch into independent tasks benefit.** If task N+1 consumes symbols task N defines, run them sequentially in a single slot; parallelism buys nothing there.
+- **One agent per slot at a time.** Many toolchains take an exclusive per-checkout lock and fail hard on a second process; even otherwise, two lanes in one tree collide.
+- **Reset and clean the slot before checking out a new branch** (`git reset --hard && git clean -fd`), so leftovers can't leak into the lane's diff. Do not add `-x`: it deletes the ignored build cache the pool exists to preserve.
+- **Do not delete the slots between sessions.**
+- **Base verification still applies.** The prep checkout sets the lane's base: `git rev-parse HEAD` in the slot must equal the intended base SHA before work starts.
+- **Only plans that branch into independent tasks benefit.** If task N+1 consumes symbols task N defines, run them sequentially in one slot.
 
 ### Reserving a slot
 
-Slots are shared across sessions, so before doing anything in one, claim it with a reservation marker - otherwise a parallel session (or future-you) picks the same slot and stomps on in-progress work. The marker is the baseline mechanism and a complete protocol on its own - survey, claim, prep, release - needing no other tooling.
+Slots are shared across sessions, so claim one with a reservation marker before doing anything in it. The marker is the baseline mechanism and a complete protocol on its own (survey, claim, prep, release). With `project-lock` installed, layer it on: `.worktree-reserved` is an advisory sticky note ("this slot is spoken for") that survives across sessions, while `project-lock` is write coordination other agents' tooling checks. A slot can carry a stale marker with no lock, but when a lock exists, the lock, not the marker, decides whether it is safe to write.
 
-If the `project-lock` skill is installed, layer it in as an extra step. The two are complementary, not redundant: `.worktree-reserved` is an advisory sticky note saying "this slot is spoken for", self-documenting and surviving across sessions, so even an abandoned marker leaves a breadcrumb; `project-lock` is stronger write coordination that other agents' tooling checks before editing. A slot can carry a stale-but-harmless marker with no lock at all - but when a lock does exist, the lock, not the marker, is the authority on whether it is currently safe to write.
-
-1. **Survey.** `git worktree list` to enumerate slots. For each candidate, check whether `<slot>/.worktree-reserved` exists and, if it does, read it for who holds it (`reserved-by`), when it was claimed (`reserved-at`), and whether it is past its own `stale-after` window; also read `git -C <slot> status -sb`. A slot is free if there is no marker, or the marker is past `stale-after` with no live owner (see the reaping note below) - **and** the working tree is clean. With `project-lock` installed, also run its `check <slot>` and treat a locked slot as not free even when it carries no marker. Detached HEAD at an older commit is fine: that is the pool's resting state.
-2. **Claim.** Write `<slot>/.worktree-reserved` with content, not a bare touch, so the marker identifies who reserved the slot and leaves a breadcrumb if the session is abandoned:
+1. **Survey.** `git worktree list` to enumerate slots. For each, check `<slot>/.worktree-reserved`; if present, read `reserved-by`, `reserved-at` and whether it is past its `stale-after` window; also read `git -C <slot> status -sb`. A slot is free if there is no marker, or the marker is past `stale-after` with no live owner (see reaping below), **and** the working tree is clean. With `project-lock`, also run `check <slot>`; a locked slot is not free even without a marker. Detached HEAD at an older commit is the pool's resting state.
+2. **Claim.** Write `<slot>/.worktree-reserved` with content, not a bare touch:
 
    ```text
    worktree pool-slot reservation
@@ -278,53 +244,49 @@ If the `project-lock` skill is installed, layer it in as an extra step. The two 
    stale-after: 24h - if this is older and the owning session is gone, it is safe to delete
    ```
 
-   `reserved-by` is harness-agnostic: any harness name plus its session or instance id (`claude-code session 83c40206`, `opencode session 7f3a9c12`), or `user@host` for a manual, non-agent reservation. `reserved-at` is always ISO 8601 UTC in `YYYY-MM-DDTHH:MM:SSZ` form, so markers compare correctly across machines in different time zones. One short file, never staged or committed (add `.worktree-reserved` to `.git/info/exclude` if it is not already globally ignored). Claiming can happen before or independently of acquiring a lock, because writing the marker does not touch the slot's tracked working tree.
-3. **Lock (only if `project-lock` is installed).** Acquire the lock on the slot path, with a reason and a duration estimate, before anything in step 4 mutates the slot. A lock's jurisdiction is the nearest enclosing Git worktree, so each slot needs its own; acquiring on the repo root or a sibling slot does nothing for this one.
-4. **Prep.** In the slot: `git fetch && git reset --hard && git clean -fd`, then `git checkout -B <branch> <base>`. This is the first step that actually mutates the slot, so a lock from step 3 must already be held before you run it. Verify the resulting base per the section above. The build cache stays warm, and the next build reimports only what changed.
-5. **Release.** When the work is merged or abandoned: release the lock first if you hold one, then delete `.worktree-reserved` and reset the slot back to a clean detached state at the default branch, so the next session finds it warm and obviously free. When handing a branch off mid-stream instead, leave the marker in place (renewing or releasing the lock per the handoff) and update its `reserved-by` / `reserved-at` / `task` fields to describe the handoff.
+   `reserved-by` is any harness name plus session or instance id (`claude-code session 83c40206`), or `user@host` for a manual reservation. `reserved-at` is always ISO 8601 UTC `YYYY-MM-DDTHH:MM:SSZ`, so markers compare across time zones. The file is never staged or committed (add `.worktree-reserved` to `.git/info/exclude` if not globally ignored). Claiming doesn't touch tracked files, so it may precede or happen without a lock.
+3. **Lock (only if `project-lock` is installed).** Acquire the lock on the slot path, with a reason and a duration estimate, before step 4 mutates the slot. A lock's jurisdiction is the nearest enclosing Git worktree, so each slot needs its own; locking the repo root or a sibling slot does nothing for this one.
+4. **Prep** (the first step that mutates the slot). In the slot: `git fetch && git reset --hard && git clean -fd`, then `git checkout -B <branch> <base>`. Verify the base as above.
+5. **Release.** When the work is merged or abandoned: release the lock first if held, then delete `.worktree-reserved` and reset the slot to a clean detached state at the default branch. When handing a branch off mid-stream, leave the marker (renewing or releasing the lock per the handoff) and update its `reserved-by` / `reserved-at` / `task` fields to describe the handoff.
 
-**Reaping a stale marker.** A marker whose `reserved-at` is older than its `stale-after` (default 24h), with no activity on its named `branch` and no live `project-lock` on that slot (or no `project-lock` installed at all), belongs to a session that is probably gone. Reap it - delete the marker and treat the slot as free - but flag the reap to the user before overwriting the slot's working tree.
+**Reaping a stale marker.** A marker older than its `stale-after` (default 24h), with no activity on its `branch` and no live `project-lock` on the slot (or no `project-lock` installed), belongs to a session that is probably gone. Delete it and treat the slot as free, but flag the reap to the user before overwriting the slot's working tree.
 
 ## Cross-repo dispatch mechanics
 
-The parent skill covers parallel dispatch. Three cross-repo specifics:
+Three specifics beyond the parent skill:
 
-- **One repo per agent - and one *session* per repo.** Two agents in the same repo (or one agent + an active parallel session) collide unless you pre-bake separate worktrees per session - see Pre-flight check above. Across different repos with no parallel sessions, isolation is automatic.
-- **`isolation: "worktree"` is intra-repo only - it cannot help here.** It worktrees the *orchestrator's* repo, not the target. For cross-repo dispatch, pre-bake a worktree in the target via `git -C <target> worktree add ...` and pass the path to the agent in the brief.
-- **Verify worktree isolation actually took.** If you requested `isolation: "worktree"` and the agent's result doesn't include a `worktreePath`, isolation silently failed and the agent worked on the parent tree. Assume cross-contamination and investigate before dispatching more parallel work. And even when it took, verify the BASE - see "Worktree hygiene + base verification" above.
+- **One repo per agent, and one *session* per repo.** Two agents in one repo (or an agent plus an active session) collide unless you pre-bake separate worktrees (see Pre-flight). Different repos with no parallel sessions are isolated automatically.
+- **`isolation: "worktree"` is intra-repo only.** It worktrees the *orchestrator's* repo, not the target. Cross-repo: pre-bake via `git -C <target> worktree add ...` and pass the path in the brief.
+- **Verify worktree isolation took.** If you requested `isolation: "worktree"` and the result has no `worktreePath`, isolation silently failed and the agent worked on the parent tree. Assume cross-contamination and investigate before dispatching more. When it did take, still verify the BASE (see "Worktree hygiene + base verification" above).
 
 ## Result triage (the part the parent skill doesn't cover)
 
-The parent skill's "review and integrate" step assumes you can read the diffs and decide. Across repos with rich domain context, that's not enough - agents will frequently return "needs human review" items that are actually answerable from the code, and forwarding them wastes the user's attention.
+Across repos, agents often return "needs human review" items that are answerable from the code. **Do not** forward open questions to the user. Instead:
 
-When agents return, **do not** forward open questions to the user. Instead:
-
-1. For each "needs human review" item, decide if you can answer it yourself by reading code.
-2. Read the relevant files. Check git history. Look at adjacent features. Trace data flow.
+1. For each item, decide whether you can answer it by reading code.
+2. Read the relevant files, git history and adjacent features; trace data flow. The answer is usually in code the agent didn't read because you didn't tell it to.
 3. Form a recommendation backed by evidence (concrete `file:line` references).
-4. Either apply the answer yourself, or surface it to the user **with your recommendation and the evidence**, not as a raw open question.
+4. Apply the answer yourself, or surface it **with your recommendation and the evidence**, not as a raw open question.
 
-Only bubble up to the user when:
+Bubble up only when:
 
-- The question is genuinely a product call (only they know which interpretation they meant), or
-- Two interpretations are equally plausible after investigation, or
-- The fix requires a destructive action you need authorization for.
+- it is genuinely a product call (only they know which interpretation they meant), or
+- two interpretations are equally plausible after investigation, or
+- the fix requires a destructive action you need authorization for.
 
-Format for bubbling up:
+Format:
 > The agent asked X. I read `file.py:142` and `other.py:88` - Y is true, so option (b) is the right read. **Recommend**: revert and reissue with scope (b). Confirm?
-
-This is the most important difference between this skill and the parent. The parent assumes a debugging context where the right answer is in the test output. Across repos with PLAN-driven work, the right answer is usually in code the agent didn't read because you didn't tell it to.
 
 ## Maintenance breadcrumbs
 
-Maintenance state lives in each repo as `.maintenance.json`, which is **tracked**, not gitignored: it records which maintenance findings were actioned and which were deliberately rejected, and nothing regenerates that. The machine-wide excludes file ignores it, so a compliant repo's `.gitignore` carries an explicit `!.maintenance.json` negation (see `project-maintenance`'s `references/cross-project-config.md`, "Safe git clean + post-clean init"). Use these CLI queries:
+Each repo's maintenance state lives in `.maintenance.json`, which is **tracked**, not gitignored: it records which findings were actioned and which deliberately rejected, and nothing regenerates that. The machine-wide excludes file ignores it, so a compliant repo's `.gitignore` carries an explicit `!.maintenance.json` negation (see `project-maintenance`'s `references/cross-project-config.md`, "Safe git clean + post-clean init"). CLI queries:
 
-- `project-tracker maintenance state <name> --json` - read one project's breadcrumbs
-- `project-tracker find-stale-maintenance --task <task_name> --json` - find projects where a task is stale
+- `project-tracker maintenance state <name> --json`: read one project's breadcrumbs
+- `project-tracker find-stale-maintenance --task <task_name> --json`: find projects where a task is stale
 
-To compute staleness yourself, enumerate repos with `project-tracker list --json` or use the repositories the user named, read each `.maintenance.json`, and compare with git, e.g. `git rev-list <last_run_commit>..HEAD --count`.
+To compute staleness yourself, enumerate repos with `project-tracker list --json` or use the ones the user named, read each `.maintenance.json`, and compare with git, e.g. `git rev-list <last_run_commit>..HEAD --count`.
 
-Quick format reference (full schema in `references/maintenance-format.md`):
+Format (full schema in `references/maintenance-format.md`):
 
 ```json
 {
@@ -346,20 +308,20 @@ Quick format reference (full schema in `references/maintenance-format.md`):
 }
 ```
 
-**Staleness rules** (already enforced by project-tracker):
+**Staleness rules** (enforced by project-tracker):
 
 - `per-commit` -> stale when `last_run_commit != git rev-parse HEAD`
 - `time-based` -> stale when `now - last_run > interval_days`
 - no `kind` (older `maintenance record` entries) -> stale when the newest `runs[].timestamp` is older than `interval_days` (default 30), or no run has a valid timestamp; `last_run` is ignored
-- A task with `status: "failed"` at the **same** HEAD is **not** stale - re-running a failed task at an unchanged commit will fail again. Wait for HEAD to move.
+- `status: "failed"` at the **same** HEAD is **not** stale: it would fail again. Wait for HEAD to move.
 
 **Runner contract:**
 
-1. Read current state with `project-tracker maintenance state <name> --json` or directly from disk.
+1. Read state with `project-tracker maintenance state <name> --json` or from disk.
 2. Skip if `is_task_stale` returns False.
 3. Do the work.
-4. Write the entry with `kind` (`per-commit` or `time-based`), `status`, `last_run`, and either `last_run_commit` (per-commit) or `interval_days` (time-based). A time-based entry without `interval_days` is always stale. Call `project_tracker.scanner.maintenance.write_maintenance_state` to persist the JSON; it leaves `.gitignore` untouched when the repo already carries an effective `!.maintenance.json` negation (the compliant state, with no later bare `.maintenance.json` rule overriding it), so no `.gitignore` correction is needed. Then `git add .maintenance.json`. If `.gitignore` lacks the negation or has a later conflicting bare `.maintenance.json` rule, add `!.maintenance.json` (or remove the later bare rule) before calling the helper so `.maintenance.json` is not ignored, and stage `.gitignore` too. Without project-tracker installed, skip the helper: write the JSON entry directly, ensure `.gitignore` has an effective `!.maintenance.json` negation (removing any later bare `.maintenance.json` rule), and `git add .maintenance.json` (plus `.gitignore` if edited).
-5. Never delete entries - overwrite in place.
+4. Write the entry with `kind` (`per-commit` or `time-based`), `status`, `last_run`, and either `last_run_commit` (per-commit) or `interval_days` (time-based; without it the entry is always stale). Persist with `project_tracker.scanner.maintenance.write_maintenance_state`, then `git add .maintenance.json`. The helper leaves `.gitignore` alone, so `.gitignore` must have an effective `!.maintenance.json` negation: if it lacks one or a later bare `.maintenance.json` rule overrides it, add the negation (or remove the later bare rule) before calling the helper, and stage `.gitignore` too. Without project-tracker, skip the helper: write the JSON directly, apply the same `.gitignore` rule, and `git add .maintenance.json` (plus `.gitignore` if edited).
+5. Never delete entries; overwrite in place.
 
 ## Workflows
 
@@ -376,7 +338,7 @@ Quick format reference (full schema in `references/maintenance-format.md`):
 3. Report: "pushed 1/2, site failed (no upstream)"
 ```
 
-Re-running 5 minutes later does not list `site` again until its HEAD moves: a failed per-commit task at an unchanged commit is not stale.
+A re-run minutes later does not list `site` again until its HEAD moves.
 
 ### Feature pass
 
@@ -397,24 +359,24 @@ Re-running 5 minutes later does not list `site` again until its HEAD moves: a fa
 ## Cross-repo permission notes
 
 - Subagents inherit this session's directory permissions, not the orchestrator's cwd.
-- If a sibling repo isn't in the allowed list, the agent will hit Edit/Write denials. Tell the agent in the brief to STOP on denial, not work around.
-- The user can preemptively grant access with `/add-dir <path>` or by listing repos in the agent's settings under a directory-permission allowlist (naming and location vary by harness).
-- **Bash commands run with full user privileges regardless of `--add-dir`** - the directory sandbox only affects file tools, not shell.
-- Empirically, sibling-repo file access often *just works* without `/add-dir` if the user's settings allow a parent directory. Don't assume - but don't over-engineer either. If denials happen, surface them; if they don't, proceed.
+- A sibling repo outside the allowed list causes Edit/Write denials; the brief tells the agent to STOP on denial, not work around.
+- The user can grant access up front with `/add-dir <path>` or a directory-permission allowlist in the agent's settings (naming and location vary by harness).
+- **Bash commands run with full user privileges regardless of `--add-dir`**: the directory sandbox only covers file tools.
+- Sibling-repo access often just works when settings allow a parent directory. Don't assume and don't over-engineer: surface denials if they happen.
 
 ## Anti-patterns specific to fleet work
 
-(Inherits all anti-patterns from the parent skill. These are additions.)
+In addition to the parent skill's:
 
 - Dispatching a feature pass without showing the user the shortlist first.
-- Spawning a subagent for a task you haven't read the surrounding code for.
-- Forwarding agent open questions to the user verbatim instead of investigating them yourself.
+- Spawning a subagent for a task whose surrounding code you haven't read.
+- Forwarding agent open questions to the user verbatim.
 - Mixing maintenance and feature tasks in one pass.
-- Spinning up a fresh worktree per agent on a project whose first build costs half an hour, instead of reserving a slot from a warm pool.
-- Using `isolation: "worktree"` for cross-repo parallelism (it doesn't work that way - different repos are already isolated).
-- Dispatching into a target repo without checking `git worktree list` and `git status` first. Other agent sessions may already be working there; the worktree-list output will show it.
+- A fresh worktree per agent on a project with a half-hour first build, instead of a warm pool slot.
+- Using `isolation: "worktree"` for cross-repo parallelism.
+- Dispatching into a repo without checking `git worktree list` and `git status` first.
 - Letting an agent commit/push without orchestrator review.
 - Trusting "all tests pass" as proof of correctness for semantic changes.
-- Re-running maintenance tasks on projects that haven't changed since their last clean run.
-- Writing a yellow risk note without being able to articulate exactly what worried you.
+- Re-running maintenance on projects unchanged since their last clean run.
+- A yellow risk note that can't say exactly what worried you.
 - In a wide session, spending every turn on the owner's live topic while no lanes run on the other goals.
