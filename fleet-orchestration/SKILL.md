@@ -1,6 +1,6 @@
 ---
 name: fleet-orchestration
-description: "Use when dispatching across multiple local repositories, planning fleet work with project-tracker, reserving or releasing warm worktree pool slots for costly builds, or when the owner asks for a wide, go-wide or single-orchestrator session that covers every goal. Extends superpowers parallel dispatch with cross-repo task triage, isolation, result review, and pool governance. Requires the superpowers plugin; fleet-wide enumeration needs project-tracker."
+description: "Use when dispatching across many local repos, planning fleet work with project-tracker, reserving/releasing warm worktree pool slots for costly builds, or the owner asks for a wide, go-wide or single-orchestrator session. Extends superpowers dispatch; needs superpowers (project-tracker for fleet)."
 ---
 
 # Fleet Orchestration
