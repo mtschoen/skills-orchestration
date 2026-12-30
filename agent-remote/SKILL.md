@@ -181,7 +181,7 @@ Returns (abbreviated):
   "files_changed": ["scripts/nvbw_runner.py", "tests/test_nvbw_runner.py"],
   "agent_exit_code": 0,
   "stdout_tail": "...real matrix output...",
-  "cleanup_command": "python3 agent-remote.py cleanup --host user@remote-host --branch agent-remote/nvbw-2026-04-07"
+  "cleanup_command": "python3 agent-remote.py cleanup --host user@remote-host --repo-path /home/user/myrepo --branch agent-remote/nvbw-2026-04-07"
 }
 ```
 

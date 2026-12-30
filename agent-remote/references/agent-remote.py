@@ -998,6 +998,7 @@ def collect_result(
     agent_stdout: str,
     agent_stderr: str,
     *,
+    repo_path: str,
     os_type: str | None = None,
 ) -> RunResult:
     """
@@ -1056,6 +1057,7 @@ def collect_result(
     cleanup_command = (
         f"{launcher} agent-remote.py cleanup "
         f"--host {shlex.quote(host)} "
+        f"--repo-path {shlex.quote(repo_path)} "
         f"--branch {shlex.quote(branch)}"
     )
 
@@ -1157,6 +1159,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             exit_code,
             stdout,
             stderr,
+            repo_path=args.repo_path,
             os_type=os_type,
         )
         print(result.to_json())

@@ -469,6 +469,7 @@ class ResultCollectionTests(unittest.TestCase):
                 0,
                 "x" * 20_001,
                 "y" * 5_001,
+                repo_path="/srv/project",
                 os_type="posix",
             )
 
@@ -476,6 +477,7 @@ class ResultCollectionTests(unittest.TestCase):
         self.assertEqual(result.files_changed, ["a.txt", "z.txt"])
         self.assertEqual(len(result.stdout_tail), 20_000)
         self.assertEqual(len(result.stderr_tail), 5_000)
+        self.assertIn("--repo-path /srv/project", result.cleanup_command)
         self.assertIn("--branch agent-remote/task", result.cleanup_command)
 
     def test_collects_diff_on_windows_without_and_operator(self) -> None:
@@ -498,6 +500,7 @@ class ResultCollectionTests(unittest.TestCase):
                 0,
                 "out",
                 "err",
+                repo_path="C:/srv/project",
                 os_type="windows",
             )
 
@@ -516,7 +519,15 @@ class ResultCollectionTests(unittest.TestCase):
             patch.object(agent_remote, "ssh_run", return_value=completed_process()),
         ):
             result = agent_remote.collect_result(
-                "host", "/worktree", "branch", "parent", 1, "", "", os_type="posix"
+                "host",
+                "/worktree",
+                "branch",
+                "parent",
+                1,
+                "",
+                "",
+                repo_path="/srv/project",
+                os_type="posix",
             )
 
         self.assertIsNone(result.new_commit)
@@ -588,6 +599,9 @@ class ResultCollectionTests(unittest.TestCase):
                         0,
                         "agent output",
                         "",
+                        repo_path="/srv/project"
+                        if operating_system == "posix"
+                        else "C:/srv/project",
                         os_type=operating_system,
                     )
 
