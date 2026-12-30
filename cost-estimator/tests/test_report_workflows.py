@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import csv
 import json
+import re
+import shlex
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +28,76 @@ def test_skill_documents_retrospective_time_analysis():
     assert "turn_duration" in skill
     assert "--command /wrap" in skill
     assert "Slash command time" in report_template
+
+
+def test_skill_analyzer_examples_continue_cleanly_and_apply_labels(
+    monkeypatch,
+    workspace_directory: Path,
+    load_script,
+):
+    skill = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
+    blocks = [
+        block
+        for block in re.findall(r"```bash\n(.*?)\n[ \t]*```", skill, flags=re.DOTALL)
+        if "scripts/analyze-month.py" in block
+    ]
+    assert len(blocks) == 2
+    assert sum("--month" in b for b in blocks) == 1
+    assert sum("--start" in b and "--end" in b for b in blocks) == 1
+
+    root_a, root_b = workspace_directory / "root-a", workspace_directory / "root-b"
+    for root, sid, ts in (
+        (root_a, "sess-a", "2026-03-10T10:00:00Z"),
+        (root_b, "sess-b", "2026-03-15T12:00:00Z"),
+    ):
+        slug = root / "project"
+        slug.mkdir(parents=True)
+        entry = {
+            "type": "assistant",
+            "timestamp": ts,
+            "message": {
+                "id": f"msg-{sid}",
+                "role": "assistant",
+                "model": "claude-opus-4-7",
+                "usage": {"input_tokens": 100, "output_tokens": 20},
+            },
+        }
+        (slug / f"{sid}.jsonl").write_text(json.dumps(entry) + "\n", encoding="utf-8")
+
+    analyze_month = load_script("analyze-month.py")
+    monkeypatch.setattr(analyze_month, "ProcessPoolExecutor", ThreadPoolExecutor)
+    monkeypatch.delenv("AGENTS_COST_ROOTS", raising=False)
+
+    replacements = (
+        ("<skill-root>", str(SKILL_ROOT)),
+        ("<root-1>", str(root_a)),
+        ("[<root-2> ...]", str(root_b)),
+        ("<YYYY-MM>", "2026-03"),
+        ("--start <YYYY-MM-DD>", "--start 2026-03-01"),
+        ("--end <YYYY-MM-DD>", "--end 2026-03-31"),
+        ("<name-1>", "host-a"),
+        ("[--label <name-2> ...]", "--label host-b"),
+    )
+    for index, block in enumerate(blocks):
+        assert "--label" in block
+        joined = re.sub(r"\\\n", "", block)
+        lines = [line for line in joined.splitlines() if line.strip()]
+        assert len(lines) == 1, f"broken shell continuation in block:\n{block}"
+
+        command = lines[0]
+        for old, new in replacements:
+            command = command.replace(old, new)
+        tokens = shlex.split(command, comments=True)
+        assert tokens[0] == "python3"
+        assert Path(tokens[1]) == SKILL_ROOT / "scripts" / "analyze-month.py"
+
+        reports_dir = workspace_directory / f"reports-{index}"
+        monkeypatch.setenv("AGENTS_COST_REPORTS_DIR", str(reports_dir))
+        monkeypatch.setattr(sys, "argv", tokens[1:])
+        analyze_month.main()
+
+        with (reports_dir / "sessions.csv").open(newline="", encoding="utf-8") as fh:
+            assert {row["label"] for row in csv.DictReader(fh)} == {"host-a", "host-b"}
 
 
 def test_trend_data_reads_ranges_and_rejects_unknown_options(workspace_directory: Path):

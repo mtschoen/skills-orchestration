@@ -26,10 +26,21 @@ Ask only when unclear:
 1. Pass `--month YYYY-MM` for a whole month or `--start YYYY-MM-DD --end YYYY-MM-DD` for an arbitrary range (inclusive end).
 2. Run the analyzer:
 
+   Whole month:
+
    ```bash
    python3 <skill-root>/scripts/analyze-month.py \
        <root-1> [<root-2> ...] \
-       --month <YYYY-MM>           # OR --start ... --end ...
+       --month <YYYY-MM> \
+       --label <name-1> [--label <name-2> ...]
+   ```
+
+   Date range (inclusive end):
+
+   ```bash
+   python3 <skill-root>/scripts/analyze-month.py \
+       <root-1> [<root-2> ...] \
+       --start <YYYY-MM-DD> --end <YYYY-MM-DD> \
        --label <name-1> [--label <name-2> ...]
    ```
 
