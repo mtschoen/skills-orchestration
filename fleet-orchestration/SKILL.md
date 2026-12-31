@@ -175,21 +175,33 @@ Seven repair/salvage lanes ran 347 pytest, preflight and aislop calls, all foreg
 
 ## Pre-flight: check target repos for parallel sessions
 
-**Fleet first:** before touching anything, enumerate with `project-tracker list --json` and check existing changes with `project-tracker find-dirty --json`. Without project-tracker, ask for target repos. Never substitute a recursive filesystem scan: unbounded walks are hazardous and can't establish fleet membership. Either way run `git -C <repo> status --porcelain` per repo.
+**Fleet first:** before touching anything, enumerate with `project-tracker list --json` and check existing changes with `project-tracker find-dirty --json`. Without project-tracker, ask for target repos. Never substitute a recursive filesystem scan: unbounded walks are hazardous and can't establish fleet membership.
 
-**Before dispatch per repo:** installed `project-lock` is authoritative. Run `check <repo>` per its SKILL.md and follow check/acquire/advice (wait, worktree or proceed).
-
-Without `project-lock`, run and read:
+**Per-repo inventory (both installations):** run and read in every target repo:
 
 ```text
-git -C <repo> status
+git -C <repo> status --porcelain
 git -C <repo> worktree list
-git -C <repo> stash list
 ```
 
-Any of these signals an active parallel session: uncommitted changes you didn't make, `.worktrees/` or other non-main worktrees, or another session's named stashes.
+Both always run: `project-lock` does not represent humans or uncoordinated edits, and `check <repo>` inspects only `<repo>` plus locked nested descendants under `<repo>/`, not unlocked worktrees, warm pool slots or linked worktrees outside `<repo>/`.
 
-Either way, on conflict **pre-bake an isolated worktree from HEAD** before dispatch:
+- **With `project-lock` installed:** also run `check <repo>` per `project-lock/SKILL.md` (authoritative for agent locks on `<repo>`; run `check <wt>` to inspect a linked worktree's lock state).
+- **Without `project-lock` installed:** also run `git -C <repo> stash list` as an extra ad hoc parallel-session signal.
+
+**Decide (wait, proceed, escalate or isolate):**
+
+- **With `project-lock`, `check <repo>` is `LOCKED` (exit `3`):** follow its advice:
+  - **`wait`** (`wait for this worktree` / `wait, then check again`): **wait** by running `project-lock`'s `wait <repo> --timeout 5m` (or work on other repos / unrelated read-only work and re-check `<repo>`). Never bypass `wait` advice by pre-baking. Once `FREE` (with no unexpected dirty files), proceed in `<repo>` and acquire `project-lock` before writes. On timeout, re-check the updated advice before isolating or escalating.
+  - **`worktree`** (`use a separate worktree`): **isolate** (pre-bake from `HEAD`, or reserve a warm pool slot for costly first builds).
+  - **`overdue` or initializing/damaged lock:** `<repo>` is **not** free; never dispatch into `<repo>` and never force-clear on expiry alone. For initializing/damaged metadata, wait and inspect manually. For `overdue`, contact the owner or ask the user (force-clear only after independent abandonment verification per `project-lock/SKILL.md`); if the task is independent of the held checkout and does not need its uncommitted state, you may isolate in a pre-baked worktree from `HEAD` while leaving the overdue checkout untouched.
+- **With `project-lock`, `check <repo>` is `FREE` (exit `0`):**
+  - **Unexpected uncommitted changes** in `git status --porcelain`: treat `<repo>` as held by a human or uncoordinated session. Do not dispatch into `<repo>`; **isolate** from `HEAD` (or ask the user first if the task must run in the main checkout).
+  - **Existing linked worktree(s)** in `git worktree list` (or `related: nested` locks from `check <repo>`): inspect their paths and branches so you never reuse an active worktree, collide on a checked-out branch or run subtree-wide commands into a locked nested worktree. If `<repo>` itself is clean, unlocked and free of human activity (and you are dispatching one lane for this repo), **proceed** in `<repo>` (acquiring `project-lock` before writes), or **isolate** in a fresh worktree (or warm pool slot) when unsure or running multiple lanes in the same repo.
+  - **Clean `<repo>` with no linked worktrees:** **proceed** in `<repo>` (acquiring `project-lock` before writes).
+- **Without `project-lock`:** any parallel-session signal (uncommitted changes you didn't make in `git status --porcelain`, non-main entries in `git worktree list`, or foreign named stashes in `git stash list`) requires **isolating** from `HEAD` (or reserving a warm pool slot for costly first builds). Wait does not apply without `project-lock` (no lock estimate or release signal). If clean with no non-main worktrees or foreign stashes, **proceed** in `<repo>`.
+
+**When isolating:** for costly first builds, reserve a warm worktree pool slot instead of creating a fresh worktree (see "Persistent warm worktree pools"). Otherwise pre-bake from `HEAD` with a non-colliding path and branch name informed by `git worktree list`:
 
 ```text
 git -C <repo> worktree add <repo>/.worktrees/orchestrator-<task> -b agent/<task> HEAD
@@ -197,7 +209,7 @@ git -C <repo> worktree add <repo>/.worktrees/orchestrator-<task> -b agent/<task>
 
 Pass the path in the brief. Require `cd` there and, if installed, `project-lock` acquisition **in that worktree** before writes; the main lock doesn't cover it. Never dispatch into an active main worktree, even on another branch: files on disk are shared.
 
-When unsure, pre-bake (~100ms per repo). After merge: `git -C <repo> worktree remove <path>` and `git -C <repo> branch -d agent/<task>` (or `-D` if discarded).
+When unsure (outside `project-lock`'s `wait` or initializing/damaged holds), pre-bake (~100ms per repo). After merge: `git -C <repo> worktree remove <path>` and `git -C <repo> branch -d agent/<task>` (or `-D` if discarded).
 
 **Symptom you missed this check**: your agent reports an Edit denial on a file that was modified by another agent in a different worktree, OR your post-dispatch `git status` in the target repo shows a mix of files you don't recognize alongside your agent's edits.
 
@@ -377,7 +389,7 @@ In addition to the parent's anti-patterns, avoid:
 - Mixing maintenance and features.
 - Fresh per-agent worktrees instead of warm slots for half-hour first builds.
 - `isolation: "worktree"` for cross-repo parallelism.
-- Dispatch without first checking `git worktree list` and `git status` for active sessions.
+- Dispatch without first checking `git status`, `git worktree list` and (when installed) `project-lock` `check` for active sessions, or bypassing `project-lock` `wait` advice by pre-baking.
 - Agent commit/push without orchestrator review.
 - Treating green tests as proof of semantic correctness.
 - Repeating clean maintenance on unchanged projects.
