@@ -7,7 +7,6 @@ import base64
 import json
 import shlex
 import subprocess
-import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -620,55 +619,72 @@ class RunCommandTests(unittest.TestCase):
                 self.assertIn(expected_query_fragment, payload["error"])
 
     def test_emitted_cleanup_command_parses_and_runs_cleanup_flow(self) -> None:
-        with tempfile.TemporaryDirectory() as repo:
-            branch = "agent-remote/cleanup-flow"
-            wt = agent_remote.compute_worktree_path(repo, branch, os_type="posix")
-            run_out, cleanup_out = StringIO(), StringIO()
+        repo = "/srv/project"
+        branch = "agent-remote/cleanup-flow"
+        wt = agent_remote.compute_worktree_path(repo, branch, os_type="posix")
+        for platform, prefix in (("linux", "/"), ("win32", "//")):
             with (
-                patch.object(agent_remote, "ensure_worktree", return_value=(wt, "p")),
-                patch.object(
-                    agent_remote, "run_remote_agent", return_value=(0, "ok", "")
-                ),
-                patch.object(agent_remote, "ssh_check", return_value="p\n"),
-                patch.object(
-                    agent_remote, "ssh_run", return_value=completed_process(0)
-                ),
-                patch.dict(agent_remote.os.environ, {}, clear=True),
-                redirect_stdout(run_out),
+                self.subTest(platform=platform),
+                patch.object(agent_remote.sys, "platform", platform),
             ):
-                args = run_arguments(
-                    host="user@remote-host", repo_path=repo, branch=branch, os="posix"
+                agent_remote.clear_host_os_cache()
+                run_out, cleanup_out = StringIO(), StringIO()
+                with (
+                    patch.object(
+                        agent_remote, "ensure_worktree", return_value=(wt, "p")
+                    ),
+                    patch.object(
+                        agent_remote, "run_remote_agent", return_value=(0, "ok", "")
+                    ),
+                    patch.object(agent_remote, "ssh_check", return_value="p\n"),
+                    patch.object(
+                        agent_remote, "ssh_run", return_value=completed_process(0)
+                    ),
+                    patch.dict(agent_remote.os.environ, {}, clear=True),
+                    redirect_stdout(run_out),
+                ):
+                    args = run_arguments(
+                        host="user@remote-host",
+                        repo_path=repo,
+                        branch=branch,
+                        os="posix",
+                    )
+                    self.assertEqual(agent_remote.cmd_run(args), 0)
+
+                payload = json.loads(run_out.getvalue())
+                parsed = agent_remote.build_parser().parse_args(
+                    shlex.split(payload["cleanup_command"])[2:]
                 )
-                self.assertEqual(agent_remote.cmd_run(args), 0)
+                self.assertIs(parsed.func, agent_remote.cmd_cleanup)
+                self.assertEqual(
+                    (parsed.host, parsed.repo_path, parsed.branch),
+                    ("user@remote-host", repo, branch),
+                )
 
-            payload = json.loads(run_out.getvalue())
-            parsed = agent_remote.build_parser().parse_args(
-                shlex.split(payload["cleanup_command"])[2:]
-            )
-            self.assertIs(parsed.func, agent_remote.cmd_cleanup)
-            self.assertEqual(
-                (parsed.host, parsed.repo_path, parsed.branch),
-                ("user@remote-host", repo, branch),
-            )
+                agent_remote.clear_host_os_cache()
+                with (
+                    patch.object(
+                        agent_remote, "detect_remote_os", return_value="posix"
+                    ) as detect_os,
+                    patch.object(agent_remote, "ssh_check") as ssh_check,
+                    redirect_stdout(cleanup_out),
+                ):
+                    self.assertEqual(parsed.func(parsed), 0)
 
-            agent_remote.clear_host_os_cache()
-            with (
-                patch.object(
-                    agent_remote, "detect_remote_os", return_value="posix"
-                ) as detect_os,
-                patch.object(agent_remote, "ssh_check") as ssh_check,
-                redirect_stdout(cleanup_out),
-            ):
-                self.assertEqual(parsed.func(parsed), 0)
-
-            detect_os.assert_called_once_with("user@remote-host")
-            cleanup_payload = json.loads(cleanup_out.getvalue())
-            self.assertTrue(cleanup_payload["success"])
-            self.assertEqual(cleanup_payload["removed"], wt)
-            q_repo, q_wt, q_branch = map(shlex.quote, (repo, wt, branch))
-            ssh_cmd = ssh_check.call_args.args[1]
-            self.assertIn(f"git -C {q_repo} worktree remove --force {q_wt}", ssh_cmd)
-            self.assertIn(f"git -C {q_repo} branch -D {q_branch}", ssh_cmd)
+                detect_os.assert_called_once_with("user@remote-host")
+                cleanup_payload = json.loads(cleanup_out.getvalue())
+                self.assertTrue(cleanup_payload["success"])
+                self.assertEqual(cleanup_payload["removed"], wt)
+                ssh_cmd = ssh_check.call_args.args[1]
+                self.assertIn(
+                    f"git -C {prefix}srv/project worktree remove --force "
+                    f"{prefix}srv/agent-remote-worktrees/agent-remote_cleanup-flow",
+                    ssh_cmd,
+                )
+                self.assertIn(
+                    f"git -C {prefix}srv/project branch -D {branch}",
+                    ssh_cmd,
+                )
 
 
 class CollectResultTests(unittest.TestCase):

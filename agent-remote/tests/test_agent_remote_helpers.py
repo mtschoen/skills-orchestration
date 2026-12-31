@@ -54,6 +54,25 @@ class PathTests(unittest.TestCase):
                 agent_remote.qrp("ignored", os_type="posix"), "'path with spaces'"
             )
 
+    def test_quoted_remote_path_renders_posix_paths_per_host_platform(self) -> None:
+        for platform, expected_simple, expected_spaced in (
+            ("linux", "/srv/project", "'/srv/my repo'"),
+            ("win32", "//srv/project", "'//srv/my repo'"),
+        ):
+            with (
+                self.subTest(platform=platform),
+                patch.object(agent_remote.sys, "platform", platform),
+            ):
+                self.assertEqual(
+                    agent_remote.qrp("/srv/project", os_type="posix"), expected_simple
+                )
+                self.assertEqual(
+                    agent_remote.qrp("/srv/my repo", os_type="posix"), expected_spaced
+                )
+                self.assertEqual(
+                    agent_remote.qrp("relative/path", os_type="posix"), "relative/path"
+                )
+
     def test_quoted_remote_path_uses_double_quotes_on_windows(self) -> None:
         self.assertEqual(
             agent_remote.qrp("C:\\Program Files\\Repo", os_type="windows"),
@@ -378,19 +397,28 @@ class WorktreeTests(unittest.TestCase):
             "worktree /srv/other\nHEAD abc\nbranch refs/heads/other\n\n"
             "worktree /srv/existing\nHEAD def\nbranch refs/heads/agent-remote/task\n"
         )
-        with patch.object(
-            agent_remote, "ssh_check", side_effect=[listing, "parent-sha\n"]
-        ) as ssh_check:
-            result = agent_remote.ensure_worktree(
-                "host", "/srv/project", "agent-remote/task", os_type="posix"
-            )
+        for platform, prefix in (("linux", "/"), ("win32", "//")):
+            with self.subTest(platform=platform):
+                with (
+                    patch.object(agent_remote.sys, "platform", platform),
+                    patch.object(
+                        agent_remote, "ssh_check", side_effect=[listing, "parent-sha\n"]
+                    ) as ssh_check,
+                ):
+                    result = agent_remote.ensure_worktree(
+                        "host", "/srv/project", "agent-remote/task", os_type="posix"
+                    )
 
-        self.assertEqual(result, ("/srv/existing", "parent-sha"))
-        self.assertEqual(ssh_check.call_count, 2)
-        self.assertEqual(
-            ssh_check.call_args_list[1].args[1],
-            "git -C /srv/existing rev-parse HEAD",
-        )
+                self.assertEqual(result, ("/srv/existing", "parent-sha"))
+                self.assertEqual(ssh_check.call_count, 2)
+                self.assertEqual(
+                    ssh_check.call_args_list[0].args[1],
+                    f"git -C {prefix}srv/project worktree list --porcelain",
+                )
+                self.assertEqual(
+                    ssh_check.call_args_list[1].args[1],
+                    f"git -C {prefix}srv/existing rev-parse HEAD",
+                )
 
     def test_reuses_precreated_sibling_worktree_at_fetched_commit(self) -> None:
         sibling_path = agent_remote.compute_worktree_path(
@@ -401,47 +429,58 @@ class WorktreeTests(unittest.TestCase):
             f"worktree {sibling_path}\nHEAD fetchedsha\n"
             "branch refs/heads/agent-remote/my-task\n"
         )
-        with patch.object(
-            agent_remote, "ssh_check", side_effect=[listing, "fetchedsha\n"]
-        ) as ssh_check:
-            result = agent_remote.ensure_worktree(
-                "host", "/srv/project", "agent-remote/my-task", os_type="posix"
-            )
+        for platform, prefix in (("linux", "/"), ("win32", "//")):
+            with self.subTest(platform=platform):
+                with (
+                    patch.object(agent_remote.sys, "platform", platform),
+                    patch.object(
+                        agent_remote, "ssh_check", side_effect=[listing, "fetchedsha\n"]
+                    ) as ssh_check,
+                ):
+                    result = agent_remote.ensure_worktree(
+                        "host", "/srv/project", "agent-remote/my-task", os_type="posix"
+                    )
 
-        self.assertEqual(result, (sibling_path, "fetchedsha"))
-        self.assertEqual(ssh_check.call_count, 2)
-        self.assertEqual(
-            ssh_check.call_args_list[1].args[1],
-            f"git -C {sibling_path} rev-parse HEAD",
-        )
+                self.assertEqual(result, (sibling_path, "fetchedsha"))
+                self.assertEqual(ssh_check.call_count, 2)
+                self.assertEqual(
+                    ssh_check.call_args_list[1].args[1],
+                    f"git -C {prefix}srv/agent-remote-worktrees/agent-remote_my-task "
+                    "rev-parse HEAD",
+                )
 
     def test_creates_missing_worktree_from_repository_head_on_posix(self) -> None:
-        with patch.object(
-            agent_remote,
-            "ssh_check",
-            side_effect=[
-                "worktree /srv/project\nHEAD abc\nbranch refs/heads/main\n",
-                "abc\n",
-                "",
-            ],
-        ) as ssh_check:
-            result = agent_remote.ensure_worktree(
-                "host", "/srv/project", "agent-remote/task", os_type="posix"
-            )
+        for platform, prefix in (("linux", "/"), ("win32", "//")):
+            with self.subTest(platform=platform):
+                with (
+                    patch.object(agent_remote.sys, "platform", platform),
+                    patch.object(
+                        agent_remote,
+                        "ssh_check",
+                        side_effect=[
+                            "worktree /srv/project\nHEAD abc\nbranch refs/heads/main\n",
+                            "abc\n",
+                            "",
+                        ],
+                    ) as ssh_check,
+                ):
+                    result = agent_remote.ensure_worktree(
+                        "host", "/srv/project", "agent-remote/task", os_type="posix"
+                    )
 
-        self.assertEqual(
-            result,
-            ("/srv/agent-remote-worktrees/agent-remote_task", "abc"),
-        )
-        self.assertEqual(
-            ssh_check.call_args_list[1].args[1],
-            "git -C /srv/project rev-parse HEAD",
-        )
-        self.assertEqual(
-            ssh_check.call_args_list[2].args[1],
-            "git -C /srv/project worktree add -b agent-remote/task "
-            "/srv/agent-remote-worktrees/agent-remote_task abc",
-        )
+                self.assertEqual(
+                    result,
+                    ("/srv/agent-remote-worktrees/agent-remote_task", "abc"),
+                )
+                self.assertEqual(
+                    ssh_check.call_args_list[1].args[1],
+                    f"git -C {prefix}srv/project rev-parse HEAD",
+                )
+                self.assertEqual(
+                    ssh_check.call_args_list[2].args[1],
+                    f"git -C {prefix}srv/project worktree add -b agent-remote/task "
+                    f"{prefix}srv/agent-remote-worktrees/agent-remote_task abc",
+                )
 
     def test_creates_missing_worktree_on_windows(self) -> None:
         with patch.object(
