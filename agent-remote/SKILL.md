@@ -45,15 +45,38 @@ Delegate work the orchestrator's host can't perform ("I need to run this on the 
 
 ## Critical: how code flows between local and remote
 
-**No automatic push or pull.** Three independent verification runs missed this: the fresh worktree starts at the **remote's existing HEAD**. The agent may commit to its worktree branch. The wrapper returns branch and SHA, leaving your local clone untouched.
+**No automatic push or pull, and no `--base` flag.** Three independent verification runs missed this: a fresh worktree starts at the remote checkout's `HEAD` (`git -C <repo-path> rev-parse HEAD`). Plain `git fetch` only updates remote-tracking refs (`origin/<branch>`) and leaves `HEAD` unchanged. The agent may commit to its worktree branch; the wrapper returns branch and SHA, leaving your local clone untouched.
 
-**Need local changes on the remote? Push first.**
+**Need local changes on the remote? Push, select the base, and verify `HEAD` before `run`** (POSIX quoting below; adapt quoting and path separators on Windows remotes):
 
-```bash
-git push origin <your-branch>
-ssh user@host 'git -C /path/to/remote/repo fetch'
-# (or rely on the remote's checkout pulling main on its own schedule)
-```
+- **Option A (clean remote checkout already on `<your-branch>`, e.g. `main`):** Do **not** merge/pull a feature branch into a remote checkout sitting on `main`.
+
+  ```bash
+  git push origin <your-branch>
+  expected=$(git rev-parse HEAD)
+  ssh user@host 'set -e
+    repo=/path/to/remote/repo
+    test -z "$(git -C "$repo" status --porcelain)"
+    test "$(git -C "$repo" branch --show-current)" = "<your-branch>"
+    git -C "$repo" fetch origin <your-branch>
+    git -C "$repo" merge --ff-only FETCH_HEAD
+    git -C "$repo" rev-parse HEAD'   # must equal $expected
+  ```
+
+- **Option B (feature branch, or leaving the remote checkout's `HEAD` / dirty tree untouched):** Pre-create the sibling worktree at `<parent-of-repo>/agent-remote-worktrees/<branch-with-/-as-_>` from `FETCH_HEAD`, then pass the same `--branch` to `run`. `ensure_worktree()` reuses the existing worktree for `refs/heads/<branch>`, reads its `HEAD` as `parent_commit`, and `cleanup_command` removes that sibling worktree and branch.
+
+  ```bash
+  git push origin <your-branch>
+  expected=$(git rev-parse HEAD)
+  ssh user@host 'set -e
+    repo=/path/to/remote/repo
+    wt=/path/to/remote/agent-remote-worktrees/agent-remote_my-task
+    git -C "$repo" fetch origin <your-branch>
+    git -C "$repo" worktree add -b agent-remote/my-task "$wt" FETCH_HEAD
+    git -C "$wt" rev-parse HEAD'     # must equal $expected
+  ```
+
+After `run` returns, confirm `parent_commit` in its JSON output equals `$expected`.
 
 **Need remote files locally? Fetch afterward.**
 
@@ -73,6 +96,8 @@ With local **detached HEAD**, create a named branch before `git push`:
 git switch -c local-changes-for-agent-remote
 git push origin local-changes-for-agent-remote
 ```
+
+Then follow Option B above to select and verify that pushed branch on the remote without moving the remote checkout's `HEAD`.
 
 **No shared git remote** (e.g. private LAN)? Include file content in the prompt:
 
@@ -146,7 +171,7 @@ See "Permission modes" for automatic approvals and the power of the seeded allow
 |---|---|---|
 | Raw `ssh host 'cmd'` chains | Quoting problems, lost state, slow iteration | Use the wrapper |
 | Local half in live tree | Pollutes the live tree with parallel duplicate files the remote also wrote | Use a local worktree (`git worktree add ...`) OR delegate everything |
-| Expecting local uncommitted changes remotely | Remote starts at its own `git HEAD` | `git push` your branch, then `ssh host 'git -C /repo fetch'` |
+| Expecting local uncommitted changes remotely | Remote starts at its own `git HEAD`; bare `git fetch` leaves `HEAD` unchanged | `git push`, then fast-forward a clean same-branch checkout or pre-create the sibling worktree from `FETCH_HEAD` and verify `HEAD` before `run` (see "Critical: how code flows between local and remote") |
 | Expecting remote files locally | Returns SHA and filenames, not files | `git fetch <remote> <branch-name>` afterward, then merge/cherry-pick. See edge cases above |
 | Pushing files with `scp` | Sandboxes often deny it | Wrapper uses stdin redirect on POSIX. On Windows a bootstrap receives PowerShell via ssh stdin, saves a temporary `.ps1`, runs and deletes it (one call, no `scp`, never `-EncodedCommand`). Payload uploads still use `scp` |
 | Assuming `~/.local/bin` on PATH | Agent, pipx tools, npm-globals "not found" in non-interactive ssh | Wrapper prepends `~/.local/bin:~/.npm-global/bin:~/bin` |
@@ -212,8 +237,8 @@ No CLI flag narrows permissions (`--extra-allow` only widens). Edit `DEFAULT_REM
 - **`stdout_tail` caps at 20000 chars.** For large output (full benchmarks, journald excerpts, multi-step systemctl status), prompt for key output in a worktree file too. `cat` it in a follow-up `run` or `git fetch` the branch and read locally.
 - **No streaming.** A 600s task stays opaque until return. For progress use `tail -f <output-file>` on wrapper output.
 - **No `--auto-cleanup`.** Explicitly call `cleanup`: capture and run `cleanup_command` before considering the task done.
-- **No two-way file sync.** Use `git push`/`git fetch` as above.
+- **No `--base` flag or two-way file sync.** Fresh worktrees start from the remote checkout's `HEAD` and bare `git fetch` does not move it; use the push, base-selection, and `HEAD`-verification workflows above.
 
 ## What this skill explicitly doesn't do
 
-Remote ssh keys and agent CLI auth must already work. Use remote verification only when required. You own prompt framing, pushing any required commit for the existing checkout to `git fetch`, and deciding whether to fetch+merge, cherry-pick or discard the returned branch.
+Remote ssh keys and agent CLI auth must already work. Use remote verification only when required. You own prompt framing, pushing and advancing the remote base (or pre-creating the sibling worktree from `FETCH_HEAD`) and verifying `HEAD` before launch, and deciding whether to fetch+merge, cherry-pick or discard the returned branch.

@@ -387,6 +387,33 @@ class WorktreeTests(unittest.TestCase):
 
         self.assertEqual(result, ("/srv/existing", "parent-sha"))
         self.assertEqual(ssh_check.call_count, 2)
+        self.assertEqual(
+            ssh_check.call_args_list[1].args[1],
+            "git -C /srv/existing rev-parse HEAD",
+        )
+
+    def test_reuses_precreated_sibling_worktree_at_fetched_commit(self) -> None:
+        sibling_path = agent_remote.compute_worktree_path(
+            "/srv/project", "agent-remote/my-task", os_type="posix"
+        )
+        listing = (
+            "worktree /srv/project\nHEAD oldmainsha\nbranch refs/heads/main\n\n"
+            f"worktree {sibling_path}\nHEAD fetchedsha\n"
+            "branch refs/heads/agent-remote/my-task\n"
+        )
+        with patch.object(
+            agent_remote, "ssh_check", side_effect=[listing, "fetchedsha\n"]
+        ) as ssh_check:
+            result = agent_remote.ensure_worktree(
+                "host", "/srv/project", "agent-remote/my-task", os_type="posix"
+            )
+
+        self.assertEqual(result, (sibling_path, "fetchedsha"))
+        self.assertEqual(ssh_check.call_count, 2)
+        self.assertEqual(
+            ssh_check.call_args_list[1].args[1],
+            f"git -C {sibling_path} rev-parse HEAD",
+        )
 
     def test_creates_missing_worktree_from_repository_head_on_posix(self) -> None:
         with patch.object(
@@ -406,8 +433,14 @@ class WorktreeTests(unittest.TestCase):
             result,
             ("/srv/agent-remote-worktrees/agent-remote_task", "abc"),
         )
-        self.assertIn(
-            "worktree add -b agent-remote/task", ssh_check.call_args_list[2].args[1]
+        self.assertEqual(
+            ssh_check.call_args_list[1].args[1],
+            "git -C /srv/project rev-parse HEAD",
+        )
+        self.assertEqual(
+            ssh_check.call_args_list[2].args[1],
+            "git -C /srv/project worktree add -b agent-remote/task "
+            "/srv/agent-remote-worktrees/agent-remote_task abc",
         )
 
     def test_creates_missing_worktree_on_windows(self) -> None:
