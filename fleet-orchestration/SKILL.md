@@ -226,6 +226,8 @@ When cold per-checkout state costs 5-30 minutes (`node_modules`, Rust `target/`,
 
 Create each slot once with `git worktree add`, build once and reuse across sessions. Agents run `git fetch` and check out their branch in the assigned slot for incremental builds.
 
+At pool setup, add `/.worktree-reserved` to `<git-common-dir>/info/exclude` unless already globally ignored. Never stage or commit a reservation marker. This lets `git clean -fd` preserve it alongside the `.agent-lock/` directory that `project-lock` excludes. If adding the exclusion later while another worktree is locked, acquire the main checkout's governing lock before editing the shared file.
+
 **Rules for the pool:**
 
 - **One agent per slot at a time.** Exclusive toolchain locks (asset database, daemon lockfile) or file collisions break shared runs.
@@ -236,10 +238,11 @@ Create each slot once with `git worktree add`, build once and reuse across sessi
 
 ### Reserving a slot
 
-Always claim a shared slot before use. `.worktree-reserved` records the claim across sessions, even after abandonment. The marker protocol works alone; layer in `project-lock` when installed. A lock governs write safety even if the marker is absent or stale.
+`.worktree-reserved` records slot ownership across sessions, handoffs and abandonment. When installed, `project-lock` serializes writers: acquire the slot lock before any mutation, including marker writes and deletion, and release it after the last mutation. Without `project-lock`, the marker is an advisory claim; simultaneous claimants can race.
 
-1. **Survey.** Run `git worktree list`. For each candidate, read `<slot>/.worktree-reserved` if present (`reserved-by`, `reserved-at`, `stale-after`), `git -C <slot> status -sb` and, if installed, `project-lock`'s `check <slot>`. Free requires a clean tree, no lock and either no marker or an expired marker with no live owner (see reaping below). Detached HEAD at an older commit is normal.
-2. **Claim.** Write `<slot>/.worktree-reserved` with content, never a bare touch:
+1. **Survey.** Run `git worktree list`. For each candidate, read `<slot>/.worktree-reserved` if present, run `git -C <slot> status -sb` and, if installed, `project-lock`'s `check <slot>`. A free slot has a clean tree, no active or overdue slot lock, and either no marker or one eligible for reaping below. Detached HEAD at an older commit is normal.
+2. **Lock.** If `project-lock` is installed, acquire on the slot path with a reason and duration estimate. Neither root nor sibling locks cover the slot. Acquiring first serializes claimants and satisfies the `PreToolUse` hook. Recheck the marker and tree under the lock before claiming; if the slot is no longer eligible, release the lock and leave the reservation and tree alone. Skip this step if `project-lock` is absent.
+3. **Claim.** Write `<slot>/.worktree-reserved` with content, never a bare touch. This is the standalone claim when `project-lock` is absent:
 
    ```text
    worktree pool-slot reservation
@@ -250,12 +253,15 @@ Always claim a shared slot before use. `.worktree-reserved` records the claim ac
    stale-after: 24h - if this is older and the owning session is gone, it is safe to delete
    ```
 
-   Use any harness name and session/instance id (`claude-code session 83c40206`, `opencode session 7f3a9c12`) or manual `user@host` for `reserved-by`. Always set `reserved-at` in ISO 8601 UTC (`YYYY-MM-DDTHH:MM:SSZ`) for cross-zone comparisons. Never stage or commit this short file; add `.worktree-reserved` to `.git/info/exclude` unless globally ignored. Claiming may precede or be independent of locking because it doesn't change tracked files.
-3. **Lock if `project-lock` is installed.** Acquire on this slot path with reason and duration estimate before step 4. Neither root nor sibling locks cover the slot's worktree.
-4. **Prep.** With any required lock held, run `git fetch && git reset --hard && git clean -fd`, then `git checkout -B <branch> <base>` in the slot. Verify the base as above.
-5. **Release.** On merge or abandonment, release any lock first, delete `.worktree-reserved`, then reset to a clean detached state at the default branch. For midstream handoff keep the marker, update `reserved-by` / `reserved-at` / `task` and renew or release the lock per handoff.
+   Use any harness name and session/instance id (`claude-code session 83c40206`, `opencode session 7f3a9c12`) or manual `user@host` for `reserved-by`. Always set `reserved-at` in ISO 8601 UTC (`YYYY-MM-DDTHH:MM:SSZ`) for cross-zone comparisons. Apply the reaping rule below before treating an expired marker as eligible.
+4. **Prep.** Keep the reservation and any lock in place. Run `git fetch && git reset --hard && git clean -fd`, then `git checkout -B <branch> <base>` in the slot. Verify the base with `git rev-parse HEAD`.
+5. **Release.** On merge or abandonment, keep the marker and any lock in place through `git reset --hard && git clean -fd && git checkout --detach <default-branch>`. Use no `-x`. Delete the marker only after cleanup succeeds, then release the slot lock last if installed. If cleanup fails, report it and keep the marker before releasing the lock.
 
-**Reaping a stale marker.** If time since `reserved-at` exceeds `stale-after` (default 24h), the named `branch` has no activity and there's no live slot lock (or no `project-lock` installed), the owner is probably gone. Delete the marker and treat the slot as free, but flag the reap to the user before overwriting the tree.
+   For midstream handoff, keep the marker and update `reserved-by` / `reserved-at` / `task` while any slot lock is still held, then renew or release the lock as the handoff requires. The marker remains the reservation across the gap; the recipient acquires the slot lock before writing when `project-lock` is installed.
+
+**Reaping a stale marker.** A marker is eligible only if its age since `reserved-at` exceeds `stale-after` (default 24h), the named `branch` has no recent activity, no live owner is known, and there is no slot lock (or `project-lock` is absent). Active and overdue locks both block reaping. An abandoned lock must be independently verified and force-cleared using `project-lock`; marker expiry never clears it.
+
+Flag the proposed reap to the user before changing the marker or tree. Follow the lock-first order above: acquire the slot lock if installed, recheck eligibility ignoring only the lock you just acquired, and replace the marker when claiming. If only clearing the slot, keep the old marker through cleanup and follow the release order.
 
 ## Cross-repo dispatch mechanics
 

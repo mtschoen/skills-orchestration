@@ -161,6 +161,6 @@ Before a long shared-checkout run (full build, batch suite, anything leaving inc
 ## Works with
 
 - **fleet-orchestration** runs `project-lock.py check <repo>` before cross-repo dispatch and follows its advice. Use ad hoc git heuristics only if this skill isn't installed.
-- **Warm worktree pool slots** require this lock on the slot path before writing, alongside the persistent `.worktree-reserved` claim. Its `stale-after` (24h) guides marker reaping only. Like `expected_until`, expiry never replaces independent verification before force-clear. See fleet-orchestration's "Persistent warm worktree pools" for marker fields.
+- **Warm worktree pool slots:** Acquire on the slot path before writing, updating or deleting `.worktree-reserved`, and release the lock last, after the final reset and marker deletion (see fleet-orchestration's "Persistent warm worktree pools"). An active or overdue slot lock blocks reaping; `stale-after` (24h) guides marker reaping only and never replaces independent verification before `--force` release.
 
 Both rely on this skill as the canonical write-coordination mechanism.
