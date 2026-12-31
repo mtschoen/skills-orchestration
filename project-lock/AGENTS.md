@@ -20,6 +20,6 @@ python scripts/project-lock.py --help
 - Lock acquisition must remain one atomic `mkdir` operation.
 - An elapsed estimate never makes a lock safe to steal automatically.
 - Keep runtime dependencies in the Python standard library.
-- Hook and CLI code must run on Python 3.9 (the macOS system `python3`). CI does not run 3.9, so run the suite under it before release.
+- Hook and CLI code must run on Python 3.9 (the macOS system `python3`). Gitea CI's `python-3-9` job in `.github/workflows/lint.yml` (skipped on the GitHub mirror) runs `project-lock`'s pytest suite on Linux (`ubuntu-latest`) under Python 3.9 with `-o addopts=`, verifying test compatibility without measuring or gating coverage (coverage is measured and gated only by the `python` job on a newer Python).
 - Do not put machine-specific paths in shipped files.
-- Keep `TEST-REPORT.md` current and follow `SMOKE.md` before release.
+- Before release, keep `TEST-REPORT.md` current (including a local Python 3.9 coverage run, since `python-3-9` clears `addopts`), follow `SMOKE.md`, and run non-Linux host checks locally when relevant (for example, stock macOS `python3` or Windows, since CI runs on Linux).
