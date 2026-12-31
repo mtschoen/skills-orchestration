@@ -189,11 +189,18 @@ The orchestrator can `git fetch && git merge agent-remote/nvbw-2026-04-07` from 
 
 ## Permission modes
 
-Default: `acceptEdits`.
+Omitting `--permission-mode` selects the parser default `acceptEdits`, which is distinct from passing `--permission-mode default` explicitly.
+
+| `--permission-mode` | `claude` | `opencode` | `agy` | `codex` |
+|---|---|---|---|---|
+| Omitted (parser default) or `acceptEdits` | `--permission-mode acceptEdits` (+ seeded allowlist) | `--auto` | `--dangerously-skip-permissions --mode accept-edits` | `--dangerously-bypass-approvals-and-sandbox` |
+| `bypassPermissions` (`REMOTE_AGENT_ALLOW_BYPASS=1` required) | `--permission-mode bypassPermissions` (+ seeded allowlist) | `--auto` | `--dangerously-skip-permissions --mode accept-edits` | `--dangerously-bypass-approvals-and-sandbox` |
+| `default` (explicit) | `--permission-mode default` (+ seeded allowlist) | No approval flag (may prompt/stall) | No approval or mode flag (may prompt/stall) | No approval flag (may prompt/stall) |
+| `plan` | `--permission-mode plan` (+ seeded allowlist) | No approval or plan flag | `--mode plan` | No approval or plan flag |
 
 - Before launching `claude`, the wrapper seeds each worktree's `.claude/settings.local.json` for prompt-free Bash, Edit, Write, Read, Glob, Grep, WebFetch and WebSearch without `--permission-mode bypassPermissions`. To widen permissions for one run (e.g. `sudo` installs), pass `--extra-allow "Bash(sudo apt install *)"`.
-- `opencode` and `agy` auto-approve via `--auto` or `--dangerously-skip-permissions` for default/acceptEdits/bypassPermissions modes.
 - `bypassPermissions` requires `REMOTE_AGENT_ALLOW_BYPASS=1` on the orchestrator host. This gates only the mode.
+- Explicit `--permission-mode default` adds **no** auto-approval flag for `opencode`, `agy`, or `codex`, so an unattended remote run may prompt or stall; omit `--permission-mode` or pass `acceptEdits` for unattended approval.
 
 **Use only a `host` you already trust with full shell access.** A worktree isolates checkout/branch, not filesystem or OS. The default allowlist grants unrestricted `Bash`, giving `acceptEdits` nearly `bypassPermissions` reach: read `~/.ssh`, exfiltrate data or `rm -rf` anything accessible to the ssh user.
 

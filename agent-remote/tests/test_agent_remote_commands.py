@@ -100,6 +100,55 @@ class RemoteAgentInvocationTests(unittest.TestCase):
         self.assertIn('"pi", "-p"', pi_command)
         self.assertIn('"codex", "exec", "--dangerously-bypass', codex_command)
 
+    def test_build_agent_args_matrix_across_permission_modes(self) -> None:
+        agy_auto = [
+            "agy",
+            "--print",
+            "PROMPT_PLACEHOLDER",
+            "--dangerously-skip-permissions",
+            "--mode",
+            "accept-edits",
+        ]
+        codex_auto = [
+            "codex",
+            "exec",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "PROMPT_PLACEHOLDER",
+        ]
+        opencode_auto = ["opencode", "run", "--auto", "PROMPT_PLACEHOLDER"]
+        cases = [
+            (
+                "claude",
+                "acceptEdits",
+                ["claude", "-p", "--permission-mode", "acceptEdits"],
+            ),
+            (
+                "claude",
+                "bypassPermissions",
+                ["claude", "-p", "--permission-mode", "bypassPermissions"],
+            ),
+            ("claude", "default", ["claude", "-p", "--permission-mode", "default"]),
+            ("claude", "plan", ["claude", "-p", "--permission-mode", "plan"]),
+            ("opencode", "acceptEdits", opencode_auto),
+            ("opencode", "bypassPermissions", opencode_auto),
+            ("opencode", "default", ["opencode", "run", "PROMPT_PLACEHOLDER"]),
+            ("opencode", "plan", ["opencode", "run", "PROMPT_PLACEHOLDER"]),
+            ("agy", "acceptEdits", agy_auto),
+            ("agy", "bypassPermissions", agy_auto),
+            ("agy", "default", ["agy", "--print", "PROMPT_PLACEHOLDER"]),
+            ("agy", "plan", ["agy", "--print", "PROMPT_PLACEHOLDER", "--mode", "plan"]),
+            ("codex", "acceptEdits", codex_auto),
+            ("codex", "bypassPermissions", codex_auto),
+            ("codex", "default", ["codex", "exec", "PROMPT_PLACEHOLDER"]),
+            ("codex", "plan", ["codex", "exec", "PROMPT_PLACEHOLDER"]),
+        ]
+        for agent, permission_mode, expected_argv in cases:
+            with self.subTest(agent=agent, permission_mode=permission_mode):
+                self.assertEqual(
+                    agent_remote.build_agent_args(agent, permission_mode),
+                    expected_argv,
+                )
+
     def test_builds_windows_python_commands_with_base64_bootstrap(self) -> None:
         windows_command = self.invoke("agy", "acceptEdits", os_type="windows")
         self.assertNotIn("cd /d", windows_command)
@@ -998,6 +1047,17 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(cleanup.os, "posix")
         self.assertIs(probe.func, agent_remote.cmd_probe)
         self.assertEqual(probe.os, "auto")
+
+    def test_parser_distinguishes_omitted_and_explicit_default_permission_mode(
+        self,
+    ) -> None:
+        parser = agent_remote.build_parser()
+        base = ["run", "--host", "host", "--repo-path", "/repo", "--prompt", "prompt"]
+        omitted = parser.parse_args(base)
+        explicit = parser.parse_args([*base, "--permission-mode", "default"])
+
+        self.assertEqual(omitted.permission_mode, "acceptEdits")
+        self.assertEqual(explicit.permission_mode, "default")
 
     def test_main_dispatches_to_selected_command(self) -> None:
         with patch.object(agent_remote, "build_parser") as build_parser:
