@@ -48,7 +48,7 @@ As orchestrator, select tasks and agents, obtain approval, review and integrate 
 
 **Maintenance pass**: bounded, mechanical, no product judgment. Skip triage and pre-approval; use breadcrumbs to prevent reruns.
 
-- Push latest branch tip if behind
+- Push existing branch tip when local is ahead of the freshly fetched upstream (orchestrator-owned; never force-push or mix with unreviewed edits)
 - Lint changed files
 - Prune merged worktrees, `[gone]` branches
 - Tick PLAN.md tasks completed by recent commits
@@ -130,13 +130,13 @@ Always prompt for features, even if all green.
 
 Add to every parent-skill brief:
 
-- **Sync before code** to avoid stale work: run `git pull --ff-only` and `git push` (if upstream exists and local is ahead). On non-fast-forward pull or rejected push, STOP and report. No force, rebase or merge without orchestrator instruction.
+- **Sync before code** to avoid stale work: on a tracking checkout, always run `git pull --ff-only` before editing, even if local refs look synced or ahead. STOP and report if the pull fails; after success, leave any ahead commits unpushed and note them in the report. The orchestrator owns pushes; implementer lanes never push. In a pinned-SHA worktree, verify `git rev-parse HEAD` per "Worktree hygiene + base verification" without pulling, pushing, merging, rebasing, or resetting. No force, rebase, or merge without orchestrator instruction.
 - **Absolute repo path** (`C:\Users\user\<project>`): agents inherit the orchestrator's cwd.
 - **One-sentence project description** or "read AGENTS.md in this directory before starting."
 - **Verbatim PLAN.md line + line number** to implement and specific file paths identified in triage.
 - **Yellow concerns:** specify what to do if encountered.
 - **Permission boundary**: "if Edit/Write is denied for files under `<repo path>`, STOP immediately and report it as a permission issue. Do not work around."
-- **Default**: "Do NOT commit. Do NOT push. Leave changes in the working tree." The orchestrator commits after review. Explicitly brief any isolated-branch commits (review-in-parallel-pipelines pattern). No merge or push without orchestrator review.
+- **Default (working-tree handoff)**: "Do NOT commit. Do NOT push. Leave changes in the working tree." The orchestrator reviews before committing, merging, pushing, or opening a PR. In explicitly briefed isolated-branch mode (`review-in-parallel-pipelines` pattern), the lane may commit only to its own assigned isolated branch before review; shared-branch commits, merges, pushes, and PRs remain orchestrator-owned and wait for orchestrator review.
 - **Feature boundaries:** name cases to handle or explicitly reject: invalid input, I/O failure, cancellation, disposal of owned resources and contradictory options. Report where each is handled or tested.
 - **Reuse:** grep for the operation before adding a helper, parser, reader or formatter. Report reuse or justify a second path.
 - **Concise report:** files changed (one line each), test results and anything needing human review.
@@ -166,9 +166,9 @@ For runs exceeding one tool call (Unity batch suites or full builds, often 10-40
 Seven repair/salvage lanes ran 347 pytest, preflight and aislop calls, all foreground. One reran a 3-minute suite five times to `grep` different output, another the package suite 16 times for coverage. About half the time was blocked and half the checks were re-reads. Every test/gate brief must specify:
 
 - **Background checks over ~30 s:** use `run_in_background` and tee to timestamped lane scratch files. Read docs or previous logs or plan ahead; never edit tested source or configuration during verification (mixed results). Read saved output instead of rerunning.
-- **Target failures** by file or `-k` (`-n auto` where configured to allow it). On the final unchanged snapshot run ONE whole suite with coverage and ONE aislop pass. After at most three fix-and-rerun rounds, report (or commit to an isolated branch if briefed), listing remaining failures under "Known gaps" in the final report. The orchestrator reviews before any commit, push or PR; the orchestrator or crew's iterate takes over.
+- **Target failures** by file or `-k` (`-n auto` where configured to allow it). On the final unchanged snapshot run ONE whole suite with coverage and ONE aislop pass. After at most three fix-and-rerun rounds, report (or commit to an isolated branch if briefed), listing remaining failures under "Known gaps" in the final report. The orchestrator reviews before committing working-tree changes and before any shared-branch commit, merge, push, or PR (including from an explicitly briefed isolated branch); the orchestrator or crew's iterate takes over.
 - **Repo-wide preflight:** let equivalent push CI or preflight run `--changed-from` / `--all` (10 to 25 minutes). With such CI, run locally only if the brief says the change touches `ci/` or `tools/` and the orchestrator needs pre-push results. Without equivalent push checks (e.g. local-only repos), the brief must require repo-wide local verification before integration.
-- **Big repairs:** implementer reports (or commits to its isolated branch if briefed) at targeted green, never waits for a full run. Orchestrator reviews the diff and sends a separate mid-tier verifier to its own worktree on that base for one pass of the whole suite, aislop and gates. Review before any merge or push.
+- **Big repairs:** implementer reports (or commits to its isolated branch if briefed) at targeted green, never waits for a full run. Orchestrator reviews the diff and sends a separate mid-tier verifier to its own worktree on that base for one pass of the whole suite, aislop and gates. Review before committing working-tree changes and before any merge, push, or PR.
 - **Salvage or repair:** stop at 99% coverage and report uncovered lines for the orchestrator's reviewed PR body under "Known gaps". Leave the gap to a bounded follow-up lane or crew's iterate rather than spending an hour writing tests for code branches the lane did not write.
 
 **Symptom you missed this**: a lane report whose tool count is in the hundreds with the same suite command repeated back to back, or a lane that has been "verifying" for an hour with no progress or report.
@@ -350,7 +350,12 @@ Quick format reference (full schema in `references/maintenance-format.md`):
        {"name": "site", ...}]             # other repos clean, skipped
 2. For each stale project:
    - cd into repo
-   - run the operation
+   - for push-latest, the orchestrator fetches the configured upstream branch
+     explicitly (`git fetch <remote> <branch-ref>`). If no upstream is configured
+     or the fetch fails, record failed and do not push.
+   - compare HEAD with FETCH_HEAD from that fetch: synced -> clean; behind or
+     diverged -> failed, no push; ahead -> push existing committed HEAD to that
+     upstream without force, and report any push failure.
    - update .maintenance.json on success or failure
 3. Report: "pushed 1/2, site failed (no upstream)"
 ```
@@ -390,7 +395,7 @@ In addition to the parent's anti-patterns, avoid:
 - Fresh per-agent worktrees instead of warm slots for half-hour first builds.
 - `isolation: "worktree"` for cross-repo parallelism.
 - Dispatch without first checking `git status`, `git worktree list` and (when installed) `project-lock` `check` for active sessions, or bypassing `project-lock` `wait` advice by pre-baking.
-- Agent commit/push without orchestrator review.
+- Agent push, merge, or unbriefed commit without orchestrator review (only explicitly briefed isolated-branch commits are allowed before review).
 - Treating green tests as proof of semantic correctness.
 - Repeating clean maintenance on unchanged projects.
 - Vague yellow notes.

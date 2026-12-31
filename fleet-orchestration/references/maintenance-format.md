@@ -51,7 +51,7 @@ Reserved names - use these exactly so project-tracker and the orchestrator skill
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `push-latest` | per-commit | Push current branch to upstream if behind |
+| `push-latest` | per-commit | Push current branch to upstream when local is ahead of the freshly fetched upstream |
 | `lint-changed` | per-commit | Run linter/formatter on changed files since last clean |
 | `tests-pass` | per-commit | Run test suite, mark clean if green |
 | `tick-completed-tasks` | per-commit | Tick PLAN.md items completed by recent commits |
