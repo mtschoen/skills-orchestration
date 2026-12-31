@@ -132,6 +132,15 @@ Add to every parent-skill brief:
 
 - **Sync before code** to avoid stale work: on a tracking checkout, always run `git pull --ff-only` before editing, even if local refs look synced or ahead. STOP and report if the pull fails; after success, leave any ahead commits unpushed and note them in the report. The orchestrator owns pushes; implementer lanes never push. In a pinned-SHA worktree, verify `git rev-parse HEAD` per "Worktree hygiene + base verification" without pulling, pushing, merging, rebasing, or resetting. No force, rebase, or merge without orchestrator instruction.
 - **Absolute repo path** (`C:\Users\user\<project>`): agents inherit the orchestrator's cwd.
+- **Workspace and toolchain (REQUIRED, filled in every brief, including read-only builds and throwaway clones):**
+
+  ```text
+  Workspace: <absolute path of a worktree directory, ~/<repo>-worktrees/<task>> - checkout or clone, build output
+  Toolchain: <installed or shared location, else one shared cache outside temp> - used in place by every lane
+  Scratchpad: small throwaway files only - logs, teed output, notes, short scripts
+  ```
+
+  A pre-baked or pool-slot path also fills `Workspace`. These lines override a harness instruction to put all temporary files in the session scratchpad: a throwaway checkout, SDK download or build tree there or in any temp directory piles up gigabytes that nothing cleans, worktree tooling never sees and a reboot wipes.
 - **One-sentence project description** or "read AGENTS.md in this directory before starting."
 - **Verbatim PLAN.md line + line number** to implement and specific file paths identified in triage.
 - **Yellow concerns:** specify what to do if encountered.
@@ -165,7 +174,7 @@ For runs exceeding one tool call (Unity batch suites or full builds, often 10-40
 
 Seven repair/salvage lanes ran 347 pytest, preflight and aislop calls, all foreground. One reran a 3-minute suite five times to `grep` different output, another the package suite 16 times for coverage. About half the time was blocked and half the checks were re-reads. Every test/gate brief must specify:
 
-- **Background checks over ~30 s:** use `run_in_background` and tee to timestamped lane scratch files. Read docs or previous logs or plan ahead; never edit tested source or configuration during verification (mixed results). Read saved output instead of rerunning.
+- **Background checks over ~30 s:** use `run_in_background` and tee to timestamped scratchpad files (output only; checkouts and builds stay in `Workspace`). Read docs or previous logs or plan ahead; never edit tested source or configuration during verification (mixed results). Read saved output instead of rerunning.
 - **Target failures** by file or `-k` (`-n auto` where configured to allow it). On the final unchanged snapshot run ONE whole suite with coverage and ONE aislop pass. After at most three fix-and-rerun rounds, report (or commit to an isolated branch if briefed), listing remaining failures under "Known gaps" in the final report. The orchestrator reviews before committing working-tree changes and before any shared-branch commit, merge, push, or PR (including from an explicitly briefed isolated branch); the orchestrator or crew's iterate takes over.
 - **Repo-wide preflight:** let equivalent push CI or preflight run `--changed-from` / `--all` (10 to 25 minutes). With such CI, run locally only if the brief says the change touches `ci/` or `tools/` and the orchestrator needs pre-push results. Without equivalent push checks (e.g. local-only repos), the brief must require repo-wide local verification before integration.
 - **Big repairs:** implementer reports (or commits to its isolated branch if briefed) at targeted green, never waits for a full run. Orchestrator reviews the diff and sends a separate mid-tier verifier to its own worktree on that base for one pass of the whole suite, aislop and gates. Review before committing working-tree changes and before any merge, push, or PR.
