@@ -5,6 +5,11 @@ Generated {YYYY-MM-DD} from local JSONLs on {MACHINE_LIST}.
 All dollar figures are **raw API-equivalent token cost** unless explicitly
 labelled prorated. {IF --paid SUPPLIED: "Prorated cost = raw × {DISCOUNT_FACTOR} (the implied subscription discount factor)."}
 
+Optional branches (match `SKILL.md` step 4):
+
+- **Cost reports without `--paid`:** omit `## Subscription leverage`, drop the `Prorated` column from both `## Top sessions` and `## Daily totals`, and never invent a paid amount.
+- **Time-only reports:** lead with the active-time headline table, timed-turn coverage and `## Slash command time` (plus per-session command detail if one command was requested); omit the dollar-cost disclaimer, unrelated cost sections, `## Subscription leverage` and `## Cross-validation against ccusage`.
+
 ## Headline numbers
 
 | | Raw cost | Sessions | Cache hit |
@@ -12,6 +17,8 @@ labelled prorated. {IF --paid SUPPLIED: "Prorated cost = raw × {DISCOUNT_FACTOR
 | {LABEL_1} | ${COST} | {N} | {HIT}% |
 | {LABEL_2} | ${COST} | {N} | {HIT}% |
 | **Total** | **${TOTAL}** | **{N}** | **{HIT}%** |
+
+Subagent spend was ${SUB} ({PCT}% of total).
 
 | | Parent active time | Timed turns | Subagent processing time |
 |---|---|---|---|
@@ -34,6 +41,12 @@ include its per-session detail. State that invocations without a surviving
 `turn_duration` record are not estimated.
 
 ## Coverage / confidence
+
+For active-time and slash-command figures, report `timed_turns` and describe
+totals as covering surviving `turn_duration` records without estimating missing
+durations. The `/stats` dollar-floor and `UNPRICED MODELS` checks below apply
+when reporting dollar totals (`/stats` cleared-day gaps also indicate missing
+transcripts).
 
 Source: the "COVERAGE vs /stats" section of `analyze-month.py` output (or
 run `scripts/stats_cache.py` for the per-day breakdown).
@@ -69,7 +82,7 @@ reason too (on top of any coverage floor). If it's empty, one line
 
 ## Subscription leverage
 
-*Include this section only when the user supplied --paid.*
+*Include this section only when the user supplied --paid; omit it otherwise and never invent a paid amount.*
 
 | | |
 |---|---|
@@ -78,11 +91,9 @@ reason too (on top of any coverage floor). If it's empty, one line
 | Leverage | **{X}×** |
 | Implied prorate factor | **{F}** |
 
-Subagent spend was ${SUB} ({PCT}% of total).
-
 ## Cross-validation against ccusage
 
-*Include this section only when ccusage was actually run for the same range.*
+*Cost figures only (omit for time-only requests); include only when ccusage was actually run for the same inclusive range (whole or partial month).*
 
 `ccusage monthly --since YYYYMMDD --until YYYYMMDD` reports ${CCUSAGE_TOTAL}
 across {LABELS}. Analyzer reports ${ANALYZER_TOTAL} - delta {DELTA}%.
@@ -102,6 +113,8 @@ Source: top-N rows from `sessions.csv`.
 |---|---|---|---|---|---|---|---|
 | YYYY-MM-DD | {ID} ({label}) | $X | $Y | Z% | N | T | {Tool:N, ...} |
 | ... | | | | | | | |
+
+Drop the Prorated column when --paid was not supplied.
 
 If the user asked about a specific session, include the absolute path:
 
@@ -147,7 +160,7 @@ Source: `daily.csv` (or "DAILY TOTALS" section of summarize.py output).
 |---|---|---|---|---|---|---|
 | YYYY-MM-DD | N | $X | $Y | $Z | M | hostA+hostB |
 
-Drop the prorated column when --paid was not supplied.
+Drop the Prorated column when --paid was not supplied.
 
 ## Things to avoid - what the data shows
 

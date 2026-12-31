@@ -19,7 +19,7 @@ Ask only when unclear:
 
 1. **Date range:** a YYYY-MM month ("April 2026", "2026-04", "last month") or YYYY-MM-DD start/end pair. Resolve relative dates before running the script.
 2. **Project roots:** default `~/.claude/projects` on this host. For multiple machines consult AGENTS.md before guessing and ask whether to include other roots (typically network-mounted `~/.claude/projects`). With no positional roots, analyze-month.py reads `AGENTS_COST_ROOTS` (`"label1:path1,label2:path2"`); CLI arguments win.
-3. **Actually paid (optional):** for proration ask what the user paid that period (Max plan tier + extra usage). Otherwise report raw API-equivalent value only.
+3. **Actually paid (optional):** ask what the user paid that period (Max plan tier + extra usage) only when the user wants prorated or leverage cost figures; skip it for time-only requests and never invent a paid amount. Otherwise report raw API-equivalent value only.
 
 ## Steps
 
@@ -56,8 +56,11 @@ Ask only when unclear:
    python3 <skill-root>/scripts/summarize.py [--paid <usd>] [--command /wrap]
    ```
 
-   Pass `--paid` only for a supplied actual payment and `--command` for a single requested slash command. Output: parent active time, separate subagent time, slash-command totals and detail, subagent-vs-parent cost reconciliation, top tool calls, first-turn input bloat, top-N sessions, daily totals and, with `--paid`, leverage and prorated columns.
-4. **Write a markdown report** following `REPORT_TEMPLATE.md`. Include every cost-report section: headline, coverage/confidence, leverage, top sessions, top tool calls, first-turn bloat, daily totals, things-to-avoid walkthrough and methodology. Use summarize.py stdout except for coverage, which comes from analyze-month.py's "UNPRICED MODELS" and "COVERAGE vs /stats". Label raw vs prorated explicitly and mark the total a floor on either warning. For time-only questions lead with active time and requested slash-command detail; keep only relevant cost sections.
+   Pass `--paid` only when the user supplied an actual payment (never invent or guess `--paid`) and `--command` for a single requested slash command. Output: parent active time, separate subagent time, slash-command totals and detail, subagent-vs-parent cost reconciliation, top tool calls, first-turn input bloat, top-N sessions, daily totals and, with `--paid`, leverage and prorated columns.
+4. **Present the markdown report in the response** following `REPORT_TEMPLATE.md` (do not save `<range>.md` or `summary.txt` to disk here; saving is governed by step 10). Use `summarize.py` stdout except for coverage, which comes from `analyze-month.py`'s "UNPRICED MODELS" and "COVERAGE vs /stats".
+
+   - **Cost requests:** include headline (with subagent-vs-parent spend split), coverage/confidence, top sessions, top tool calls, first-turn bloat, daily totals, things-to-avoid walkthrough and methodology. Include `Subscription leverage` and `Prorated` columns (in Top sessions and Daily totals) **only** when `--paid` was supplied; otherwise state that figures are raw API-equivalent only and never invent a payment. Include `Cross-validation against ccusage` only when `ccusage` was actually run for a cost figure. Label raw vs prorated explicitly when `--paid` is supplied, and mark the dollar total a floor on either `analyze-month.py` warning (`UNPRICED MODELS` or `COVERAGE vs /stats`).
+   - **Time-only requests:** lead with active time (parent wait vs separate subagent time), timed-turn coverage (`turn_duration` caveats from `## Interpreting time totals`) and slash-command totals/detail; omit unrelated cost sections, `Subscription leverage`, prorated columns and `ccusage` cross-validation (include cost sections only if the user also asked about spend).
 5. **Plot top spike sessions on demand.** When the user wants to investigate a flagged top-N session, render its per-turn trajectory:
 
    ```bash
@@ -100,12 +103,12 @@ Ask only when unclear:
    ```
 
    Check `ephemeral_5m` vs `ephemeral_1h` write tokens and the inter-turn-gap table. High "miss%" in 5-60m buckets suggests prefixes expiring at 5m. Subscriptions default to 1h-TTL writes.
-10. **Offer to save.** For substantive analysis save `~/.agents/cost-estimator/reports/<range>.md` and redirect summary.txt alongside it:
+10. **Offer to save.** Offer to save `<reports-dir>/<range>.md` (default `~/.agents/cost-estimator/reports/<range>.md`, respecting `AGENTS_COST_REPORTS_DIR`) and `summary.txt` alongside it, and write them **only** if the user already asked to save or accepts the offer. If the user declines (or does not accept), write neither `<range>.md` nor `summary.txt` (step 2's analyzer CSVs remain as already written). When saving, redirect `summarize.py` with `--paid <usd>` only if a payment was supplied and `--command /wrap` only when a single command was requested:
 
-   ```bash
-   python3 <skill-root>/scripts/summarize.py [--paid <usd>] \
-       > ~/.agents/cost-estimator/reports/summary.txt
-   ```
+    ```bash
+    python3 <skill-root>/scripts/summarize.py [--paid <usd>] [--command /wrap] \
+        > <reports-dir>/summary.txt
+    ```
 
 ## Interpreting time totals
 
@@ -125,7 +128,8 @@ Walk through all four classes. For each identify culprits or explicitly say "no 
 
 ## Cross-validation discipline
 
-Show why the number is defensible, using the summary's subagent-vs-parent breakdown. For a single specific number also report `ccusage monthly` for the same range. Bracket the answer between both values: subagent handling and the $0.01/web-search charge can cause a few percent divergence. Only Haiku 5.5 varies by context length (see below).
+- **Cost figures:** show why the total is defensible using `summarize.py`'s subagent-vs-parent cost breakdown. For a single specific **cost** figure, also report `ccusage monthly --since YYYYMMDD --until YYYYMMDD` for the same inclusive range (works for both whole months and partial-month ranges) and bracket the answer between both values: subagent handling and the $0.01/web-search charge can cause a few percent divergence. Only Haiku 5.5 varies by context length (see below).
+- **Time-only figures:** do **not** run `ccusage` (`ccusage` measures token spend, not `turn_duration` wall-clock time). Defend active-time and slash-command figures with `timed_turns`, surviving `turn_duration` coverage (without estimating untimed turns) and parent-wait vs concurrent-subagent separation.
 
 ## Pricing table (canonical, inlined)
 
