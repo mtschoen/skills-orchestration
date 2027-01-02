@@ -28,6 +28,7 @@ Part of the `external-harness-routing` skill: the flags and traps for each agent
 - The strongest model on this pool is a viable lane for demanding single-lane work (review, hard implementation) on a pool far less constrained than the Anthropic one. Runs entirely on its own pool, zero Anthropic quota used.
 - `--print` takes the prompt as its VALUE (Go-style flag parsing), not a trailing positional. Putting `--model` after `--print` silently swallows it as the prompt and the session just answers with a greeting.
 - Headless file edits need `--mode accept-edits` (or the blanket `--dangerously-skip-permissions`) or the run hangs on an edit approval it cannot show.
+- Tell agy lanes to run their commands in the foreground and wait for them before writing the report. A lane that waits on its own background task has been observed to exit 0 without a report.
 - `--mode accept-edits` approves edits only. A lane that needs any other tool (a URL read, for example) has that tool auto-denied in headless mode and ends at once with exit 0 and the single line `no output produced - a tool required the "read_url" permission that headless mode cannot prompt for`. A review or research lane needs an allow rule in agy's own settings or the blanket flag, and exit 0 with no report file is a failure.
 - Claude Code's auto-mode classifier denies both auto-approve flags unless a user-approved `"Bash(agy*)"` prefix allow rule already exists in `~/.claude/settings.json`. Do not work around a denial; surface it.
 - 60-note batches hit the 25m `--print-timeout` roughly 1 run in 3 under 5-way concurrency (throttling, not content: the same ranges succeed on retry). Recover by recomputing a remainder manifest from which files still lack the expected edit, not from git-dirty status, since checkpoint commits make dirty-lists lie. Exit code 1 with "Error: timeout waiting for response" is the timeout signature.
@@ -35,6 +36,7 @@ Part of the `external-harness-routing` skill: the flags and traps for each agent
 ## opencode
 
 - Headless: `opencode run "prompt"`; model: `-m provider/model`.
+- When launching a headless `opencode run` with a prompt argument from a background tool call that leaves stdin open, close the unused stdin so OpenCode receives EOF. In Bash or another POSIX shell, use `opencode run "prompt" < /dev/null`. An open stdin can leave the run waiting with an empty log, which looks like an exhausted quota.
 - Default lane for the OpenAI subscription for every lane kind (read-only, review and write), with `codex` demoted below it. Use `-m openai/<id>`: take the id from your tier mapping in the rules or memory layer, never from this file or from recall, and confirm it against `opencode models` (ids named in a skill go stale within weeks).
 - Same pool as codex, but no sandbox around `.git`, so a write lane commits its own work. pr-crew's OpenAI reviewer and writer lanes run this way.
 - Also a good home for local-model lanes (zero marginal cost).
