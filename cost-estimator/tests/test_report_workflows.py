@@ -9,7 +9,7 @@ import shlex
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 from types import SimpleNamespace
 
 import pytest
@@ -30,11 +30,7 @@ def test_skill_documents_retrospective_time_analysis():
     assert "Slash command time" in report_template
 
 
-def test_skill_analyzer_examples_continue_cleanly_and_apply_labels(
-    monkeypatch,
-    workspace_directory: Path,
-    load_script,
-):
+def _extract_analyzer_blocks() -> list[str]:
     skill = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
     blocks = [
         block
@@ -42,9 +38,56 @@ def test_skill_analyzer_examples_continue_cleanly_and_apply_labels(
         if "scripts/analyze-month.py" in block
     ]
     assert len(blocks) == 2
-    assert sum("--month" in b for b in blocks) == 1
-    assert sum("--start" in b and "--end" in b for b in blocks) == 1
+    assert sum("--month" in block for block in blocks) == 1
+    assert sum("--start" in block and "--end" in block for block in blocks) == 1
+    return blocks
 
+
+def _parse_skill_analyzer_block(
+    block: str, skill_root: PurePath, root_a: PurePath, root_b: PurePath
+) -> list[str]:
+    assert "--label" in block
+    joined = re.sub(r"\\\n", "", block)
+    lines = [line for line in joined.splitlines() if line.strip()]
+    assert len(lines) == 1, f"broken shell continuation in block:\n{block}"
+
+    # Bash joins the quoted skill root and the adjacent script suffix into one token.
+    replacements = (
+        ("<skill-root>", shlex.quote(str(skill_root))),
+        ("<root-1>", shlex.quote(str(root_a))),
+        ("[<root-2> ...]", shlex.quote(str(root_b))),
+        ("<YYYY-MM>", "2026-03"),
+        ("--start <YYYY-MM-DD>", "--start 2026-03-01"),
+        ("--end <YYYY-MM-DD>", "--end 2026-03-31"),
+        ("<name-1>", "host-a"),
+        ("[--label <name-2> ...]", "--label host-b"),
+    )
+    command = lines[0]
+    for placeholder, value in replacements:
+        command = command.replace(placeholder, value)
+    return shlex.split(command, comments=True)
+
+
+def test_skill_analyzer_example_parsing_preserves_windows_paths():
+    workspace = PureWindowsPath(r"C:\Analyzer Examples")
+    skill_root = workspace / "cost-estimator"
+    root_a = workspace / "root-a"
+    root_b = workspace / "root-b"
+
+    for block in _extract_analyzer_blocks():
+        tokens = _parse_skill_analyzer_block(block, skill_root, root_a, root_b)
+        assert tokens[0] == "python3"
+        assert PureWindowsPath(tokens[1]) == skill_root / "scripts" / "analyze-month.py"
+        assert PureWindowsPath(tokens[2]) == root_a
+        assert PureWindowsPath(tokens[3]) == root_b
+        assert tokens[-4:] == ["--label", "host-a", "--label", "host-b"]
+
+
+def test_skill_analyzer_examples_continue_cleanly_and_apply_labels(
+    monkeypatch,
+    workspace_directory: Path,
+    load_script,
+):
     root_a, root_b = workspace_directory / "root-a", workspace_directory / "root-b"
     for root, sid, ts in (
         (root_a, "sess-a", "2026-03-10T10:00:00Z"),
@@ -68,26 +111,8 @@ def test_skill_analyzer_examples_continue_cleanly_and_apply_labels(
     monkeypatch.setattr(analyze_month, "ProcessPoolExecutor", ThreadPoolExecutor)
     monkeypatch.delenv("AGENTS_COST_ROOTS", raising=False)
 
-    replacements = (
-        ("<skill-root>", str(SKILL_ROOT)),
-        ("<root-1>", str(root_a)),
-        ("[<root-2> ...]", str(root_b)),
-        ("<YYYY-MM>", "2026-03"),
-        ("--start <YYYY-MM-DD>", "--start 2026-03-01"),
-        ("--end <YYYY-MM-DD>", "--end 2026-03-31"),
-        ("<name-1>", "host-a"),
-        ("[--label <name-2> ...]", "--label host-b"),
-    )
-    for index, block in enumerate(blocks):
-        assert "--label" in block
-        joined = re.sub(r"\\\n", "", block)
-        lines = [line for line in joined.splitlines() if line.strip()]
-        assert len(lines) == 1, f"broken shell continuation in block:\n{block}"
-
-        command = lines[0]
-        for old, new in replacements:
-            command = command.replace(old, new)
-        tokens = shlex.split(command, comments=True)
+    for index, block in enumerate(_extract_analyzer_blocks()):
+        tokens = _parse_skill_analyzer_block(block, SKILL_ROOT, root_a, root_b)
         assert tokens[0] == "python3"
         assert Path(tokens[1]) == SKILL_ROOT / "scripts" / "analyze-month.py"
 
